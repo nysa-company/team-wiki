@@ -7,6 +7,7 @@
 
 export interface Block { id?: string; type: string; props?: Record<string, any>; content?: any; children?: Block[] }
 import { DB_HEADER_RE, DB_TRAILER_RE, renderDatabaseSection, type Db } from './db-render.ts';
+import { tr } from '../i18n.ts';
 
 /** Public address of the wiki: wiki files are written as `${WIKI_PUBLIC_URL}/api/files/<id>` (the route the app serves; `/files/<id>` is accepted too). */
 export const WIKI_PUBLIC_URL = (process.env.WIKI_APP_PUBLIC_URL?.trim() || 'http://localhost:3100').replace(/\/+$/, '');
@@ -55,7 +56,7 @@ export function parseInline(s: string, styles: Style = {}): Inl[] {
 
 export function renderInline(items: Inl[] | undefined, titleOf?: (id: string) => string | undefined): string {
   return (items ?? []).map((it) => {
-    if (it.type === 'pageMention') return `[${(titleOf?.(it.props.pageId) ?? 'página').replace(/[[\]]/g, '')}](wiki:${it.props.pageId})`;
+    if (it.type === 'pageMention') return `[${(titleOf?.(it.props.pageId) ?? tr('página')).replace(/[[\]]/g, '')}](wiki:${it.props.pageId})`;
     if (it.type === 'link') return `[${renderInline(it.content)}](${it.href})`;
     let s: string = (it.text ?? '').replace(/\n/g, '<br>'); // a line break inside a block (Shift+Enter) stays on one markdown line
     const st = it.styles ?? {};
@@ -146,7 +147,7 @@ const COLS_OPEN = /^:::columnas?(\s.*)?$/, COLS_CLOSE = /^:::$/;
 /** Blocks inside a toggle or column: no placeholders or database sections allowed there. */
 function parseNested(md: string): Block[] {
   return parseBlocks(md).map((p) => {
-    if (isPh(p) || isDb(p)) throw new Error('Dentro de una lista desplegable o de una columna no se pueden usar marcadores ⟦bloque …⟧ ni tablas de bases de datos.');
+    if (isPh(p) || isDb(p)) throw new Error(tr('Dentro de una lista desplegable o de una columna no se pueden usar marcadores ⟦bloque …⟧ ni tablas de bases de datos.'));
     return p;
   });
 }
@@ -413,15 +414,15 @@ export function planReplace(cur: Block[], markdown: string, titleOf?: (id: strin
   const next = parseBlocks(markdown).map((p) => {
     if (isDb(p)) { // the section maps back to its block untouched; table edits are ignored
       const c = chunks.find((x) => x.block.type === 'database' && x.block.props?.databaseId === p.db);
-      if (!c) throw new Error(`La base de datos ${p.db} no está en esta página. Las bases se crean con crear_base.`);
-      if (seen.has(c.id)) throw new Error(`La sección de la base ${p.db} está repetida.`);
+      if (!c) throw new Error(tr('La base de datos {0} no está en esta página. Las bases se crean con crear_base.', p.db));
+      if (seen.has(c.id)) throw new Error(tr('La sección de la base {0} está repetida.', p.db));
       seen.add(c.id);
-      if (c.text.startsWith('Base de datos') && squash(c.text) !== squash(p.raw)) notes.push(`La tabla de la base ${p.db} es solo de lectura y se ignoró lo que cambiaste: las bases se editan con editar_base/agregar_filas.`);
+      if (c.text.startsWith('Base de datos') && squash(c.text) !== squash(p.raw)) notes.push(tr('La tabla de la base {0} es solo de lectura y se ignoró lo que cambiaste: las bases se editan con editar_base/agregar_filas.', p.db));
       return { key: `PH:${c.id}`, block: null as Block | null, ph: c.id };
     }
     if (isPh(p)) {
-      if (!phIdx.has(p.ph)) throw new Error(`El marcador ⟦bloque ${p.ph}⟧ no corresponde a ningún bloque de esta página.`);
-      if (seen.has(p.ph)) throw new Error(`El marcador ⟦bloque ${p.ph}⟧ está repetido.`);
+      if (!phIdx.has(p.ph)) throw new Error(tr('El marcador ⟦bloque {0}⟧ no corresponde a ningún bloque de esta página.', p.ph));
+      if (seen.has(p.ph)) throw new Error(tr('El marcador ⟦bloque {0}⟧ está repetido.', p.ph));
       seen.add(p.ph);
       return { key: `PH:${p.ph}`, block: null as Block | null, ph: p.ph };
     }
@@ -443,8 +444,8 @@ export function planReplace(cur: Block[], markdown: string, titleOf?: (id: strin
 /** `append`: the parsed blocks (placeholders are not allowed). */
 export function parseAppend(markdown: string): Block[] {
   return parseBlocks(markdown).map((p) => {
-    if (isPh(p)) throw new Error('Un marcador ⟦bloque …⟧ solo se puede usar al reemplazar una página existente.');
-    if (isDb(p)) throw new Error('Las tablas de bases de datos son solo de lectura: no se pueden escribir como texto. Para crear una base usa crear_base.');
+    if (isPh(p)) throw new Error(tr('Un marcador ⟦bloque …⟧ solo se puede usar al reemplazar una página existente.'));
+    if (isDb(p)) throw new Error(tr('Las tablas de bases de datos son solo de lectura: no se pueden escribir como texto. Para crear una base usa crear_base.'));
     return p;
   });
 }

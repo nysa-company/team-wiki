@@ -1,24 +1,26 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { LABEL_KEYS } from '../../shared/contract.ts';
 import type { Access, Group, Level, Member, PageAccess } from '../../shared/contract.ts';
-import { ApiError, createGroup, deleteGroup, deleteMember, getAccess, getDefaultAccess, getGroups, getMembers, patchGroup, putAccess, putDefaultAccess, putMember } from './api';
-import { fmtDateTime, localPart, refreshTree, showToast, useCloseOnEscape, useMe } from './store';
+import { ApiError, createGroup, deleteGroup, deleteMember, getAccess, getDefaultAccess, getGroups, getMembers, patchGroup, putAccess, putDefaultAccess, putMember, putSettings } from './api';
+import { fmtDateTime, localPart, refreshTree, showToast, useCloseOnEscape, refreshMe, useMe } from './store';
 import { Popover, TrashIcon } from './ui';
+import { tr, trAny } from '../../shared/i18n.ts';
 
-const msg = (e: unknown) => (e instanceof ApiError ? e.message : 'No se pudo completar la acción.');
-const LEVELS: [Level, string][] = [['full', 'Acceso completo'], ['edit', 'Puede editar'], ['view', 'Puede ver'], ['none', 'Sin acceso']];
-const everyoneName = (org: string) => (org ? `Todos en ${org}` : 'Todos');
+const msg = (e: unknown) => (e instanceof ApiError ? e.message : tr('No se pudo completar la acción.'));
+const LEVELS: [Level, string][] = [['full', tr('Acceso completo')], ['edit', tr('Puede editar')], ['view', tr('Puede ver')], ['none', tr('Sin acceso')]];
+const everyoneName = (org: string) => (org ? tr('Todos en {0}', org) : tr('Todos'));
 const everyoneDesc = (org: string): Record<Level, string> => {
-  const who = org ? `Cualquier persona de ${org}` : 'Cualquier persona';
+  const who = org ? tr('Cualquier persona de {0}', org) : tr('Cualquier persona');
   return {
-    full: `${who} puede editar y compartir`,
-    edit: `${who} puede editar`,
-    view: `${who} puede ver`,
-    none: 'Solo las personas y grupos de arriba',
+    full: tr('{0} puede editar y compartir', who),
+    edit: tr('{0} puede editar', who),
+    view: tr('{0} puede ver', who),
+    none: tr('Solo las personas y grupos de arriba'),
   };
 };
-const people = (n: number) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
+const people = (n: number) => `${n} ${n === 1 ? tr('persona') : tr('personas')}`;
 
 /** Round avatar with the first letter (people) or an icon (groups, workspace), colour picked from the text. */
 function Avatar({ text, icon }: { text: string; icon?: ReactNode }) {
@@ -36,7 +38,7 @@ function LevelPick({ label, value, onChange, readOnly, allowNone, allowRemove }:
   if (readOnly) return <span className="n-lvl-ro">{LEVELS.find(([v]) => v === value)?.[1]}</span>;
   return <select className="n-lvl" aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Level | 'remove')}>
     {LEVELS.filter(([v]) => allowNone || v !== 'none').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    {allowRemove && <option value="remove">Quitar</option>}
+    {allowRemove && <option value="remove">{tr('Quitar')}</option>}
   </select>;
 }
 
@@ -60,14 +62,14 @@ function AccessEditor({ access, groups, readOnly, onChange }: { access: Access; 
   return <>
     {!readOnly && <form className="n-invite" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <div className="n-invite-box">
-        {pick && <span className="n-chip">{pick.name}<button type="button" className="n-iconbtn" aria-label="Quitar grupo elegido" onClick={() => setPick(null)}>×</button></span>}
-        {!pick && <input aria-label="Correo para dar acceso" placeholder="Correo o grupo…" value={q} autoComplete="off"
+        {pick && <span className="n-chip">{pick.name}<button type="button" className="n-iconbtn" aria-label={tr('Quitar grupo elegido')} onClick={() => setPick(null)}>×</button></span>}
+        {!pick && <input aria-label={tr('Correo para dar acceso')} placeholder={tr('Correo o grupo…')} value={q} autoComplete="off"
           onChange={(e) => setQ(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)} />}
-        <select className="n-lvl" aria-label="Nivel de la persona nueva" value={lvl} onChange={(e) => setLvl(e.target.value as Level)}>{LEVELS.filter(([v]) => v !== 'none').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <select className="n-lvl" aria-label={tr('Nivel de la persona nueva')} value={lvl} onChange={(e) => setLvl(e.target.value as Level)}>{LEVELS.filter(([v]) => v !== 'none').map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       </div>
-      <button className="n-btn-primary" type="submit" disabled={!pick && !typed.includes('@')}>Invitar</button>
-      {sugg.length > 0 && <div className="n-invite-sugg" role="listbox" aria-label="Grupos">
-        <div className="n-menu-h">Grupos</div>
+      <button className="n-btn-primary" type="submit" disabled={!pick && !typed.includes('@')}>{tr('Invitar')}</button>
+      {sugg.length > 0 && <div className="n-invite-sugg" role="listbox" aria-label={tr('Grupos')}>
+        <div className="n-menu-h">{tr('Grupos')}</div>
         {sugg.map((g) => <button type="button" role="option" aria-selected={false} key={g.id} className="n-menu-item n-prow-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => { setPick(g); setQ(''); }}>
           <Row avatar={<Avatar text={g.name} icon={<GroupIcon />} />} name={g.name} sub={people(g.members.length + g.fixed.length)} />
         </button>)}
@@ -76,17 +78,17 @@ function AccessEditor({ access, groups, readOnly, onChange }: { access: Access; 
     <div className="n-plist">
       {access.grants.map((g, i) => {
         const gr = g.type === 'group' ? groups.find((x) => x.id === g.id) : null;
-        const label = g.type === 'group' ? (gr?.name ?? 'Grupo') : g.id;
+        const label = g.type === 'group' ? (gr?.name ?? tr('Grupo')) : g.id;
         return <Row key={`${g.type}:${g.id}`} data-who={g.id}
           avatar={g.type === 'group' ? <Avatar text={label} icon={<GroupIcon />} /> : <Avatar text={g.id} />}
           name={g.type === 'group' ? label : localPart(g.id)} sub={g.type === 'group' ? (gr ? people(gr.members.length + gr.fixed.length) : '') : g.id}>
-          <LevelPick label={`Acceso de ${label}`} value={g.level} readOnly={readOnly} allowRemove onChange={(v) => setGrant(i, v)} />
+          <LevelPick label={tr('Acceso de {0}', label)} value={g.level} readOnly={readOnly} allowRemove onChange={(v) => setGrant(i, v)} />
         </Row>;
       })}
     </div>
-    <div className="n-menu-h n-sec-h">Acceso general</div>
+    <div className="n-menu-h n-sec-h">{tr('Acceso general')}</div>
     <Row avatar={<Avatar text="" icon={<OrgIcon />} />} name={everyoneName(orgName)} sub={everyoneDesc(orgName)[access.everyone]}>
-      <LevelPick label={`Acceso de ${everyoneName(orgName)}`} value={access.everyone} readOnly={readOnly} allowNone onChange={(v) => v !== 'remove' && onChange({ ...access, everyone: v })} />
+      <LevelPick label={tr('Acceso de {0}', everyoneName(orgName))} value={access.everyone} readOnly={readOnly} allowNone onChange={(v) => v !== 'remove' && onChange({ ...access, everyone: v })} />
     </Row>
   </>;
 }
@@ -102,26 +104,26 @@ export function SharePopover({ pageId, hasParent, anchor, onClose, onChanged }: 
     setErr('');
     try { setAcc(await putAccess(pageId, a)); await refreshTree(); onChanged(); } catch (e) { setErr(msg(e)); }
   };
-  const copy = () => { void navigator.clipboard?.writeText(`${location.origin}/p/${pageId}`).then(() => showToast('Enlace copiado')); };
+  const copy = () => { void navigator.clipboard?.writeText(`${location.origin}/p/${pageId}`).then(() => showToast(tr('Enlace copiado'))); };
   return (
     <Popover anchor={anchor} onClose={onClose} className="n-share" align="right" width={440}>
       <div data-testid="share">
-        <div className="n-share-head"><span className="n-share-tab">Compartir</span></div>
+        <div className="n-share-head"><span className="n-share-tab">{tr('Compartir')}</span></div>
         <div className="n-share-body">
-          {!acc && !err && <div className="n-empty">Cargando…</div>}
+          {!acc && !err && <div className="n-empty">{tr('Cargando…')}</div>}
           {acc && <AccessEditor access={acc.effective} groups={groups} readOnly={!acc.canShare} onChange={(a) => void save(a)} />}
           {err && <div className="n-settings-err" role="alert">{err}</div>}
         </div>
         {acc && <div className="n-share-foot">
           <span className="n-share-note">
-            {!acc.canShare ? 'Solo quien tiene acceso completo puede cambiar esto.'
-              : acc.own === null ? (acc.inheritedFrom ? <>Heredado de <Link to={`/p/${acc.inheritedFrom.id}`} onClick={onClose}>{acc.inheritedFrom.title || 'Sin título'}</Link></> : 'Acceso predeterminado del espacio')
-              : hasParent ? <>Acceso propio de esta página · <button className="n-link" onClick={() => void save(null)}>Volver a heredar</button></> : 'Acceso propio de esta página'}
+            {!acc.canShare ? tr('Solo quien tiene acceso completo puede cambiar esto.')
+              : acc.own === null ? (acc.inheritedFrom ? <>{tr('Heredado de')} <Link to={`/p/${acc.inheritedFrom.id}`} onClick={onClose}>{acc.inheritedFrom.title || tr('Sin título')}</Link></> : tr('Acceso predeterminado del espacio'))
+              : hasParent ? <>{tr('Acceso propio de esta página ·')} <button className="n-link" onClick={() => void save(null)}>{tr('Volver a heredar')}</button></> : tr('Acceso propio de esta página')}
           </span>
-          <button className="n-share-copy" onClick={copy}>Copiar enlace</button>
+          <button className="n-share-copy" onClick={copy}>{tr('Copiar enlace')}</button>
         </div>}
         {acc && acc.log.length > 0 && <div className="n-share-log">
-          <button className="n-link n-faint" aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>Cambios recientes {showLog ? '▾' : '▸'}</button>
+          <button className="n-link n-faint" aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>{tr('Cambios recientes')} {showLog ? '▾' : '▸'}</button>
           {showLog && <ul>{acc.log.slice(0, 5).map((c, i) => <li key={i}>{localPart(c.by)} · {fmtDateTime(c.at)}</li>)}</ul>}
         </div>}
       </div>
@@ -130,24 +132,25 @@ export function SharePopover({ pageId, hasParent, anchor, onClose, onChanged }: 
 }
 
 // ───────────── Settings (admins): Miembros · Grupos · Acceso predeterminado ─────────────
-type Tab = 'members' | 'groups' | 'default';
-const TABS: [Tab, string][] = [['members', 'Miembros'], ['groups', 'Grupos'], ['default', 'Acceso predeterminado']];
+type Tab = 'members' | 'groups' | 'default' | 'names';
+const TABS: [Tab, string][] = [['members', tr('Miembros')], ['groups', tr('Grupos')], ['default', tr('Acceso predeterminado')], ['names', tr('Nombres')]];
 
 export function MembersModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('members');
   useCloseOnEscape(true, onClose);
   return (
     <div className="n-modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="n-settings" role="dialog" aria-label="Configuración y miembros" data-testid="settings">
-        <nav className="n-set-nav" aria-label="Secciones">
-          <div className="n-set-nav-h">Configuración</div>
+      <div className="n-settings" role="dialog" aria-label={tr('Configuración y miembros')} data-testid="settings">
+        <nav className="n-set-nav" aria-label={tr('Secciones')}>
+          <div className="n-set-nav-h">{tr('Configuración')}</div>
           {TABS.map(([k, l]) => <button key={k} className={`n-set-nav-i${tab === k ? ' on' : ''}`} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}
         </nav>
         <div className="n-set-main">
-          <button className="n-iconbtn n-set-close" aria-label="Cerrar configuración" onClick={onClose}>×</button>
+          <button className="n-iconbtn n-set-close" aria-label={tr('Cerrar configuración')} onClick={onClose}>×</button>
           {tab === 'members' && <MembersTab />}
           {tab === 'groups' && <GroupsTab />}
           {tab === 'default' && <DefaultTab />}
+          {tab === 'names' && <NamesTab />}
         </div>
       </div>
     </div>
@@ -161,32 +164,34 @@ function Head({ title, note, children }: { title: string; note: string; children
 function MembersTab() {
   const me = useMe();
   const [list, setList] = useState<Member[] | null>(null);
+  const [editors, setEditors] = useState('Editores');
+  useEffect(() => { getGroups().then((g) => setEditors((d) => g.find((x) => x.id === 'editores')?.name ?? d)).catch(() => {}); }, []);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'editor' | 'admin'>('editor');
   const [err, setErr] = useState('');
   const load = () => getMembers().then(setList).catch((e) => setErr(msg(e)));
   useEffect(() => { void load(); }, []);
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); await load(); } catch (e) { setErr(msg(e)); } };
-  const ROLE = { editor: 'Editor', admin: 'Administrador' };
+  const ROLE = { editor: tr('Editor'), admin: tr('Administrador') };
   return <section>
-    <Head title="Miembros" note={`Cualquier persona con cuenta @${me.domain} puede leer. Los editores (grupo Editores) editan según el acceso de cada página; los administradores además gestionan miembros, grupos y accesos.`} />
+    <Head title={tr('Miembros')} note={tr('Cualquier persona con cuenta @{0} puede leer. Los editores (grupo {1}) editan según el acceso de cada página; los administradores además gestionan miembros, grupos y accesos.', me.domain, editors)} />
     <form className="n-invite" onSubmit={(e) => { e.preventDefault(); const v = email.trim().toLowerCase(); if (v) void run(async () => { await putMember(v, role); setEmail(''); }); }}>
       <div className="n-invite-box">
-        <input type="email" aria-label="Correo de la persona" placeholder={`nombre@${me.domain}`} value={email} onChange={(e) => setEmail(e.target.value)} />
-        <select className="n-lvl" aria-label="Rol de la persona nueva" value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'admin')}><option value="editor">Editor</option><option value="admin">Administrador</option></select>
+        <input type="email" aria-label={tr('Correo de la persona')} placeholder={tr('nombre@{0}', me.domain)} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <select className="n-lvl" aria-label={tr('Rol de la persona nueva')} value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'admin')}><option value="editor">{tr('Editor')}</option><option value="admin">{tr('Administrador')}</option></select>
       </div>
-      <button className="n-btn-primary" type="submit" disabled={!email.includes('@')}>Agregar persona</button>
+      <button className="n-btn-primary" type="submit" disabled={!email.includes('@')}>{tr('Agregar persona')}</button>
     </form>
     {err && <div className="n-settings-err" role="alert">{err}</div>}
-    <div className="n-set-th"><span>Persona</span><span>Rol</span></div>
+    <div className="n-set-th"><span>{tr('Persona')}</span><span>{tr('Rol')}</span></div>
     <div className="n-plist" data-testid="members">
-      {list === null && <div className="n-empty">Cargando…</div>}
-      {list?.length === 0 && <div className="n-empty">Aún no hay editores ni administradores.</div>}
+      {list === null && <div className="n-empty">{tr('Cargando…')}</div>}
+      {list?.length === 0 && <div className="n-empty">{tr('Aún no hay editores ni administradores.')}</div>}
       {list?.map((m) => (
-        <Row key={m.email} data-email={m.email} avatar={<Avatar text={m.email} />} name={<>{localPart(m.email)}{m.email === me.email && <span className="n-faint"> (tú)</span>}</>} sub={m.email}>
-          {m.fixed ? <span className="n-lvl-ro">Administrador (fijo)</span> : <>
-            <select className="n-lvl" aria-label={`Rol de ${m.email}`} value={m.role} onChange={(e) => void run(() => putMember(m.email, e.target.value as 'editor' | 'admin'))}>{Object.entries(ROLE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            <button className="n-iconbtn n-row-x" aria-label={`Quitar a ${m.email}`} title="Quitar (vuelve a ser lector)" onClick={() => void run(() => deleteMember(m.email))}>×</button>
+        <Row key={m.email} data-email={m.email} avatar={<Avatar text={m.email} />} name={<>{localPart(m.email)}{m.email === me.email && <span className="n-faint"> {tr('(tú)')}</span>}</>} sub={m.email}>
+          {m.fixed ? <span className="n-lvl-ro">{tr('Administrador (fijo)')}</span> : <>
+            <select className="n-lvl" aria-label={tr('Rol de {0}', m.email)} value={m.role} onChange={(e) => void run(() => putMember(m.email, e.target.value as 'editor' | 'admin'))}>{Object.entries(ROLE).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <button className="n-iconbtn n-row-x" aria-label={tr('Quitar a {0}', m.email)} title={tr('Quitar (vuelve a ser lector)')} onClick={() => void run(() => deleteMember(m.email))}>×</button>
           </>}
         </Row>
       ))}
@@ -204,17 +209,17 @@ function GroupsTab() {
   useEffect(() => { void load(); }, []);
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); await load(); } catch (e) { setErr(msg(e)); } };
   return <section data-testid="groups">
-    <Head title="Grupos" note="Comparte páginas con un grupo en vez de persona por persona. Quien entra a un grupo recibe el acceso de todas sus páginas.">
-      {!creating && <button className="n-btn-primary" onClick={() => setCreating(true)}>Crear grupo</button>}
+    <Head title={tr('Grupos')} note={tr('Comparte páginas con un grupo en vez de persona por persona. Quien entra a un grupo recibe el acceso de todas sus páginas.')}>
+      {!creating && <button className="n-btn-primary" onClick={() => setCreating(true)}>{tr('Crear grupo')}</button>}
     </Head>
     {creating && <form className="n-invite" onSubmit={(e) => { e.preventDefault(); const v = name.trim(); if (v) void run(async () => { const g = await createGroup(v); setName(''); setCreating(false); setOpen(g.id); }); }}>
-      <div className="n-invite-box"><input autoFocus aria-label="Nombre del grupo nuevo" placeholder="Nombre del grupo, p. ej. Producto" value={name} onChange={(e) => setName(e.target.value)} /></div>
-      <button className="n-btn-primary" type="submit" disabled={!name.trim()}>Crear</button>
-      <button type="button" className="n-btn-plain" onClick={() => { setCreating(false); setName(''); }}>Cancelar</button>
+      <div className="n-invite-box"><input autoFocus aria-label={tr('Nombre del grupo nuevo')} placeholder={tr('Nombre del grupo, p. ej. Producto')} value={name} onChange={(e) => setName(e.target.value)} /></div>
+      <button className="n-btn-primary" type="submit" disabled={!name.trim()}>{tr('Crear')}</button>
+      <button type="button" className="n-btn-plain" onClick={() => { setCreating(false); setName(''); }}>{tr('Cancelar')}</button>
     </form>}
     {err && <div className="n-settings-err" role="alert">{err}</div>}
     <div className="n-plist">
-      {groups === null && <div className="n-empty">Cargando…</div>}
+      {groups === null && <div className="n-empty">{tr('Cargando…')}</div>}
       {groups?.map((g) => <GroupRow key={g.id} g={g} open={open === g.id} toggle={() => setOpen(open === g.id ? null : g.id)} run={run} />)}
     </div>
   </section>;
@@ -226,7 +231,7 @@ function GroupRow({ g, open, toggle, run }: { g: Group; open: boolean; toggle: (
   const [email, setEmail] = useState('');
   useEffect(() => setName(g.name), [g.name]);
   const n = g.members.length + g.fixed.length;
-  const del = () => { if (confirm(`¿Eliminar el grupo «${g.name}»? Quien tenía acceso solo por este grupo lo pierde.`)) void run(() => deleteGroup(g.id)); };
+  const del = () => { if (confirm(tr('¿Eliminar el grupo «{0}»? Quien tenía acceso solo por este grupo lo pierde.', g.name))) void run(() => deleteGroup(g.id)); };
   return <div className={`n-grp${open ? ' open' : ''}`} data-group={g.id}>
     <div className="n-grp-head">
       <button className="n-prow n-prow-btn" aria-expanded={open} aria-label={`${g.name}, ${people(n)}`} onClick={toggle}>
@@ -234,22 +239,22 @@ function GroupRow({ g, open, toggle, run }: { g: Group; open: boolean; toggle: (
         <span className="n-prow-t"><span className="n-prow-name">{g.name}</span><span className="n-prow-sub">{people(n)}</span></span>
         <span className="n-faint">{open ? '▾' : '▸'}</span>
       </button>
-      {g.id === 'editores' ? <span className="n-grp-del-ph" /> : <button className="n-iconbtn n-grp-del" aria-label={`Eliminar el grupo ${g.name}`} title="Eliminar grupo" onClick={del}><TrashIcon /></button>}
+      {g.id === 'editores' ? <span className="n-grp-del-ph" /> : <button className="n-iconbtn n-grp-del" aria-label={tr('Eliminar el grupo {0}', g.name)} title={tr('Eliminar grupo')} onClick={del}><TrashIcon /></button>}
     </div>
     {open && <div className="n-grp-body">
-      <label className="n-grp-name">Nombre
-        <input className="n-input" aria-label={`Nombre del grupo ${g.name}`} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { const v = name.trim(); if (v && v !== g.name) void run(() => patchGroup(g.id, { name: v })); else setName(g.name); }} />
+      <label className="n-grp-name">{tr('Nombre')}
+        <input className="n-input" aria-label={tr('Nombre del grupo {0}', g.name)} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => { const v = name.trim(); if (v && v !== g.name) void run(() => patchGroup(g.id, { name: v })); else setName(g.name); }} />
       </label>
       <form className="n-invite" onSubmit={(e) => { e.preventDefault(); const v = email.trim().toLowerCase(); if (v.includes('@') && !g.members.includes(v)) { void run(() => patchGroup(g.id, { members: [...g.members, v] })); setEmail(''); } }}>
-        <div className="n-invite-box"><input type="email" aria-label={`Correo para agregar a ${g.name}`} placeholder={`Agregar persona: nombre@${domain}`} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
-        <button className="n-btn-primary" type="submit" disabled={!email.includes('@')}>Agregar</button>
+        <div className="n-invite-box"><input type="email" aria-label={tr('Correo para agregar a {0}', g.name)} placeholder={tr('Agregar persona: nombre@{0}', domain)} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+        <button className="n-btn-primary" type="submit" disabled={!email.includes('@')}>{tr('Agregar')}</button>
       </form>
-      {n === 0 && <div className="n-empty">Aún no hay nadie en este grupo.</div>}
-      {g.fixed.map((m) => <Row key={m} avatar={<Avatar text={m} />} name={localPart(m)} sub={m}><span className="n-lvl-ro">Fijo (configuración)</span></Row>)}
+      {n === 0 && <div className="n-empty">{tr('Aún no hay nadie en este grupo.')}</div>}
+      {g.fixed.map((m) => <Row key={m} avatar={<Avatar text={m} />} name={localPart(m)} sub={m}><span className="n-lvl-ro">{tr('Fijo (configuración)')}</span></Row>)}
       {g.members.map((m) => <Row key={m} avatar={<Avatar text={m} />} name={localPart(m)} sub={m}>
-        <button className="n-iconbtn n-row-x" aria-label={`Quitar a ${m} de ${g.name}`} onClick={() => void run(() => patchGroup(g.id, { members: g.members.filter((x) => x !== m) }))}>×</button>
+        <button className="n-iconbtn n-row-x" aria-label={tr('Quitar a {0} de {1}', m, g.name)} onClick={() => void run(() => patchGroup(g.id, { members: g.members.filter((x) => x !== m) }))}>×</button>
       </Row>)}
-      {g.id !== 'editores' && <button className="n-btn-danger" onClick={del}>Eliminar grupo</button>}
+      {g.id !== 'editores' && <button className="n-btn-danger" onClick={del}>{tr('Eliminar grupo')}</button>}
     </div>}
   </div>;
 }
@@ -260,8 +265,30 @@ function DefaultTab() {
   const [err, setErr] = useState('');
   useEffect(() => { getDefaultAccess().then(setAcc).catch((e) => setErr(msg(e))); getGroups().then(setGroups).catch(() => {}); }, []);
   return <section data-testid="default-access">
-    <Head title="Acceso predeterminado" note="Aplica a las páginas que no tienen su propio acceso ni lo heredan de una página de arriba." />
+    <Head title={tr('Acceso predeterminado')} note={tr('Aplica a las páginas que no tienen su propio acceso ni lo heredan de una página de arriba.')} />
     {acc && <AccessEditor access={acc} groups={groups} readOnly={false} onChange={(a) => { setErr(''); putDefaultAccess(a).then(setAcc).catch((e) => setErr(msg(e))); }} />}
     {err && <div className="n-settings-err" role="alert">{err}</div>}
+  </section>;
+}
+
+/** Own names for the page properties and states. Empty = the built-in name. */
+function NamesTab() {
+  const { settings } = useMe();
+  const [err, setErr] = useState('');
+  const save = (k: string, v: string) => {
+    if (v.trim() === (settings.labels[k] ?? '')) return;
+    setErr(''); putSettings({ labels: { [k]: v.trim() } }).then(refreshMe).catch((e) => setErr(msg(e)));
+  };
+  const list = (title: string, keys: readonly string[]) => <>
+    <div className="n-set-th"><span>{title}</span></div>
+    {keys.map((k) => <label key={k} className="n-name-row"><span>{trAny(k)}</span>
+      <input className="n-input" maxLength={60} aria-label={tr('Nombre para «{0}»', trAny(k))} placeholder={trAny(k)} defaultValue={settings.labels[k] ?? ''} onBlur={(e) => save(k, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+    </label>)}
+  </>;
+  return <section data-testid="names">
+    <Head title={tr('Nombres')} note={tr('Cambia cómo se llaman las propiedades y los estados de las páginas. Si lo dejas vacío, vuelve al nombre original.')} />
+    {err && <div className="n-settings-err" role="alert">{err}</div>}
+    {list(tr('Propiedades'), LABEL_KEYS.props)}
+    {list(tr('Estados'), LABEL_KEYS.states)}
   </section>;
 }

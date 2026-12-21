@@ -21,7 +21,7 @@ function wiki() {
   type Call = { method: string; path: string; body?: any; raw?: Buffer; type?: string; user: string };
   const calls: Call[] = [];
   const files: { type: string; bytes: Buffer; name: string | null; pageId: string | null }[] = [];
-  const hooks = { patch409: 0 };
+  const hooks = { patch409: 0, labels: undefined as Record<string, string> | undefined };
   const sibs = (parent: string | null) => order.filter((i) => pages.get(i).parent === parent && !pages.get(i).deleted);
   const dto = (p: any) => {
     const crumbs: any[] = []; for (let x = p.parent; x; x = pages.get(x).parent) crumbs.unshift({ id: x, title: pages.get(x).title });
@@ -37,6 +37,7 @@ function wiki() {
     const bad = (status: number, message = '') => new Response(JSON.stringify({ message }), { status });
     if (isRaw) { const u = new URL('http://x' + path); files.push({ type: c.type!, bytes: c.raw!, name: u.searchParams.get('name'), pageId: u.searchParams.get('pageId') }); return ok({ url: `file:f${files.length}` }); }
     if (path === '/api/tree') return ok(tree(null));
+    if (path === '/api/me' && hooks.labels) return ok({ settings: { labels: hooks.labels } }); // without labels: 404, like an older wiki-app
     const m = /^\/api\/pages\/([^/]+)(?:\/(move|restore))?$/.exec(path);
     if (!m) return bad(404);
     const p = pages.get(m[1]);
@@ -182,4 +183,15 @@ test('insertBlock: nested id, "final", unknown id', () => {
   assert.deepEqual(insertBlock(nested, blk, 'final')!.map((b: any) => b.id), ['x', 'new']);
   assert.equal(insertBlock(nested, blk, 'zzz'), null);
   assert.equal(nested[0].children.length, 1); // input not mutated
+});
+
+test('own names: reads show them, writes take them or the built-in ones and always store the built-in one', async () => {
+  const w = wiki();
+  await assert.rejects(w.backend.editProperties({ docId: 'a', estado: 'Otro', actor }), /Estado desconocido: "Otro". Estados: Vigente, Borrador/);
+  w.hooks.labels = { Vigente: 'Publicada', Estado: 'Fase' };
+  await w.backend.editProperties({ docId: 'a', estado: 'publicada', actor });
+  assert.equal(w.pages.get('a').props.Estado, 'Vigente');
+  assert.equal((await w.backend.readPage({ docId: 'a', actor })).properties!.Fase, 'Publicada');
+  await w.backend.editProperties({ docId: 'a', estado: 'Borrador', actor });
+  assert.equal(w.pages.get('a').props.Estado, 'Borrador');
 });

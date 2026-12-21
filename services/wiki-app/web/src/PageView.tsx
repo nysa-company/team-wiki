@@ -6,9 +6,10 @@ import { EmojiPicker } from './emoji';
 import { RichEditor } from './Editor';
 import { mergeBlocks, mergeProps, mergeValue, sig, withIds } from './merge';
 import type { WikiEditor } from './schema';
-import { CONFLICT_TEXT, Saver, patchTreeItem, showToast, useChrome, hideToast, type SaveStatus } from './store';
+import { CONFLICT_TEXT, Saver, patchTreeItem, showToast, useChrome, hideToast, type SaveStatus, useLabel } from './store';
 import { DateValue } from './Cells';
 import { PageIcon, Popover } from './ui';
+import { tr } from '../../shared/i18n.ts';
 
 function mentionedIds(blocks: unknown[], out = new Set<string>()): Set<string> {
   for (const b of blocks as { content?: unknown; children?: unknown[] }[]) {
@@ -23,7 +24,7 @@ export function PageView({ id }: { id: string }) {
   const [missing, setMissing] = useState(false);
   const [nonce, setNonce] = useState(0);
   useEffect(() => { setPage(null); setMissing(false); getPage(id).then(setPage).catch((e) => { if (e instanceof ApiError && e.status === 404) setMissing(true); else throw e; }); }, [id, nonce]);
-  if (missing) return <div className="n-fullmsg" data-testid="not-found"><h2>No encontramos esta página</h2><div className="n-faint">Puede que el enlace sea incorrecto o que no tengas acceso.</div><p><Link to="/">Ir a Inicio</Link></p></div>;
+  if (missing) return <div className="n-fullmsg" data-testid="not-found"><h2>{tr('No encontramos esta página')}</h2><div className="n-faint">{tr('Puede que el enlace sea incorrecto o que no tengas acceso.')}</div><p><Link to="/">{tr('Ir a Inicio')}</Link></p></div>;
   if (!page) return <div className="n-page"><div className="n-skel" style={{ width: '50%', height: 40, marginTop: 80 }} /><div className="n-skel" style={{ width: '90%' }} /><div className="n-skel" style={{ width: '75%' }} /></div>;
   return <PageBody key={`${page.id}:${nonce}`} page={page} reload={() => setNonce((n) => n + 1)} />;
 }
@@ -56,7 +57,7 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
       async (patch, version, keepalive) => { const r = await patchPage(page.id, { version, ...patch }, keepalive); base.current = { ...base.current, ...patch }; return r; },
       page.version,
       (s: SaveStatus) => setStatus(s),
-      () => { setStatus('error'); showToast(CONFLICT_TEXT, { label: 'Recargar', run: () => { hideToast(); reload(); } }); },
+      () => { setStatus('error'); showToast(CONFLICT_TEXT, { label: tr('Recargar'), run: () => { hideToast(); reload(); } }); },
     );
   }
   // 409: merge the other writer's changes into what we are saving; only a clash on the same block/field falls back to the reload toast.
@@ -81,7 +82,7 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
     if (!('icon' in patch) && c.icon !== b.icon) { setIcon(c.icon); patchTreeItem(page.id, { icon: c.icon }); }
     if (!('props' in patch) && JSON.stringify(c.props) !== JSON.stringify(b.props)) setProps(c.props);
     base.current = { content: server, title: c.title, icon: c.icon, props: c.props };
-    showToast('Se combinaron tus cambios con los de otra persona.');
+    showToast(tr('Se combinaron tus cambios con los de otra persona.'));
     return true;
   };
   useEffect(() => { const s = saver.current!; chrome.setStatus('idle'); return () => { s.dispose(); hideToast(); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,6 +101,7 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
   const [addMenu, setAddMenu] = useState(false);
   const addBtn = useRef<HTMLButtonElement>(null);
   const KNOWN = ['Estado', 'Dueño', 'Revisado'];
+  const label = useLabel();
   const hasVal = (k: string) => !!props[k];
   const shownKeys = [...KNOWN.filter((k) => hasVal(k) || added.has(k)), ...Object.keys(props).filter((k) => !KNOWN.includes(k) && hasVal(k))];
   const missing = KNOWN.filter((k) => !shownKeys.includes(k));
@@ -108,30 +110,30 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
   return (
     <article className="n-page">
       <div className={`n-head${icon ? ' has-icon' : ''}`}>
-        {icon && <button ref={iconBtn} className="n-page-icon" disabled={!editable} aria-label="Cambiar ícono" onClick={() => setIconPick(true)}><span>{icon}</span></button>}
-        {editable && !icon && <div className="n-head-hover"><button ref={iconBtn} className="n-ghost" onClick={() => setIconPick(true)}>☺ Agregar ícono</button></div>}
+        {icon && <button ref={iconBtn} className="n-page-icon" disabled={!editable} aria-label={tr('Cambiar ícono')} onClick={() => setIconPick(true)}><span>{icon}</span></button>}
+        {editable && !icon && <div className="n-head-hover"><button ref={iconBtn} className="n-ghost" onClick={() => setIconPick(true)}>{tr('☺ Agregar ícono')}</button></div>}
         {iconPick && <EmojiPicker anchor={iconBtn.current} canRemove={!!icon} onClose={() => setIconPick(false)} onPick={saveIcon} />}
         {editable
-          ? <textarea ref={titleRef} className="n-title" rows={1} aria-label="Título de la página" placeholder="Sin título" value={title} spellCheck={false}
+          ? <textarea ref={titleRef} className="n-title" rows={1} aria-label={tr('Título de la página')} placeholder={tr('Sin título')} value={title} spellCheck={false}
             onChange={(e) => saveTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); focusEditor(); } }} />
-          : <h1 className="n-title n-title-ro">{title || 'Sin título'}</h1>}
+          : <h1 className="n-title n-title-ro">{title || tr('Sin título')}</h1>}
       </div>
 
       <div className="n-props">
         {shownKeys.map((k) => (
-          <PropRow key={k} name={k} icon={PROP_ICON[k] ?? '≡'}>
+          <PropRow key={k} name={label(k)} icon={PROP_ICON[k] ?? '≡'}>
             {k === 'Estado' ? <StateSelect value={props.Estado ?? ''} disabled={!editable} onChange={(v) => saveProp('Estado', v)} />
-              : k === 'Revisado' ? <DateValue label="Revisado" value={props.Revisado ?? ''} disabled={!editable} onChange={(v) => saveProp('Revisado', v)} />
-              : editable ? <input className="n-prop-input" aria-label={k} autoFocus={justAdded === k} value={props[k] ?? ''} onChange={(e) => saveProp(k, e.target.value)} />
+              : k === 'Revisado' ? <DateValue label={label('Revisado')} value={props.Revisado ?? ''} disabled={!editable} onChange={(v) => saveProp('Revisado', v)} />
+              : editable ? <input className="n-prop-input" aria-label={label(k)} autoFocus={justAdded === k} value={props[k] ?? ''} onChange={(e) => saveProp(k, e.target.value)} />
               : <span className="n-prop-static">{props[k]}</span>}
           </PropRow>
         ))}
         {editable && missing.length > 0 && (
           <div className="n-prop-add">
-            <button ref={addBtn} className="n-ghost" onClick={() => setAddMenu(true)}>＋ Agregar una propiedad</button>
+            <button ref={addBtn} className="n-ghost" onClick={() => setAddMenu(true)}>{tr('＋ Agregar una propiedad')}</button>
             {addMenu && <Popover anchor={addBtn.current} onClose={() => setAddMenu(false)} className="n-menu">
-              {missing.map((k) => <button key={k} className="n-menu-item" onClick={() => { setAdded((s) => new Set(s).add(k)); setJustAdded(k); setAddMenu(false); if (k === 'Estado') setTimeout(() => (document.querySelector('[aria-label="Estado"]') as HTMLElement | null)?.click(), 0); if (k === 'Revisado') setTimeout(() => (document.querySelector('button[aria-label="Revisado"]') as HTMLElement | null)?.click(), 0); }}><span className="n-prop-i">{PROP_ICON[k]}</span>{k}</button>)}
+              {missing.map((k) => <button key={k} className="n-menu-item" onClick={() => { setAdded((s) => new Set(s).add(k)); setJustAdded(k); setAddMenu(false); if (k === 'Estado') setTimeout(() => (document.querySelector('.n-prop-select') as HTMLElement | null)?.click(), 0); if (k === 'Revisado') setTimeout(() => (document.querySelector('.n-props .n-date-btn') as HTMLElement | null)?.click(), 0); }}><span className="n-prop-i">{PROP_ICON[k]}</span>{label(k)}</button>)}
             </Popover>}
           </div>
         )}
@@ -145,9 +147,9 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
       </div>
 
       {orphan.length > 0 && (
-        <section className="n-children" aria-label="Páginas en esta sección">
-          <div className="n-children-h">Páginas en esta sección</div>
-          <div className="n-children-list">{orphan.map((c) => <Link key={c.id} className="n-childlink" to={`/p/${c.id}`}><PageIcon icon={c.icon} /><span>{c.title || 'Sin título'}</span></Link>)}</div>
+        <section className="n-children" aria-label={tr('Páginas en esta sección')}>
+          <div className="n-children-h">{tr('Páginas en esta sección')}</div>
+          <div className="n-children-list">{orphan.map((c) => <Link key={c.id} className="n-childlink" to={`/p/${c.id}`}><PageIcon icon={c.icon} /><span>{c.title || tr('Sin título')}</span></Link>)}</div>
         </section>
       )}
     </article>
@@ -161,15 +163,16 @@ function PropRow({ name, icon, children }: { name: string; icon: string; childre
 function StateSelect({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
+  const label = useLabel();
   const cur = STATES.find((s) => s.v === value);
   return (
     <>
-      <button ref={ref} className="n-prop-select" disabled={disabled} aria-label="Estado" onClick={() => setOpen(true)}>
-        {value ? <span className={`n-pill n-bg-${cur?.c ?? 'gray'}`}><i className="n-dot" />{value}</span> : <span className="n-faint">Vacío</span>}
+      <button ref={ref} className="n-prop-select" disabled={disabled} aria-label={label('Estado')} onClick={() => setOpen(true)}>
+        {value ? <span className={`n-pill n-bg-${cur?.c ?? 'gray'}`}><i className="n-dot" />{label(value)}</span> : <span className="n-faint">{tr('Vacío')}</span>}
       </button>
       {open && <Popover anchor={ref.current} onClose={() => setOpen(false)} className="n-menu">
-        {STATES.map((s) => <button key={s.v} className="n-menu-item" onClick={() => { onChange(s.v); setOpen(false); }}><span className={`n-pill n-bg-${s.c}`}><i className="n-dot" />{s.v}</span></button>)}
-        {value && <button className="n-menu-item n-faint" onClick={() => { onChange(''); setOpen(false); }}>Quitar</button>}
+        {STATES.map((s) => <button key={s.v} className="n-menu-item" onClick={() => { onChange(s.v); setOpen(false); }}><span className={`n-pill n-bg-${s.c}`}><i className="n-dot" />{label(s.v)}</span></button>)}
+        {value && <button className="n-menu-item n-faint" onClick={() => { onChange(''); setOpen(false); }}>{tr('Quitar')}</button>}
       </Popover>}
     </>
   );

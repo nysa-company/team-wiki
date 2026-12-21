@@ -23,7 +23,7 @@ test('nearest access wins, else the default; highest of everyone, person and gro
 });
 
 test('cleanAccess validates, lowercases and dedupes', () => {
-  assert.deepEqual(cleanAccess({ everyone: 'none', grants: [{ type: 'user', id: ' X@K.MX ', level: 'view' }, { type: 'user', id: 'x@acme.test', level: 'edit' }] }),
+  assert.deepEqual(cleanAccess({ everyone: 'none', grants: [{ type: 'user', id: ' X@ACME.TEST ', level: 'view' }, { type: 'user', id: 'x@acme.test', level: 'edit' }] }),
     { everyone: 'none', grants: [{ type: 'user', id: 'x@acme.test', level: 'edit' }] });
   for (const bad of [null, {}, { everyone: 'admin', grants: [] }, { everyone: 'view', grants: [{ type: 'team', id: 'a', level: 'view' }] }, { everyone: 'view', grants: [{ type: 'user', id: '', level: 'view' }] }])
     assert.throws(() => cleanAccess(bad));

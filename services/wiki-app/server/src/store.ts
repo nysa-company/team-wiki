@@ -1,19 +1,20 @@
 import { computeFormula, formulaText } from '../../shared/formula.ts';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { Access, Block, Column, DatabaseSummary, Crumb, Database, DbView, Group, Level, Page, PageAccess, PageProps, Role, Row, CellValue, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
+import type { Access, Block, Column, DatabaseSummary, Crumb, Database, DbView, Group, Level, Page, PageAccess, PageProps, Role, Row, Settings, CellValue, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
 import { DEFAULT_ACCESS, atLeast, effective, levelIn, levelOf } from './access.ts';
 import { HttpError } from './errors.ts';
 import { shapeCell } from './cells.ts';
 import { blocksText, editDistance, fold, fixCodeStyles, rowText, searchTextOf, stem } from './text.ts';
+import { tr } from '../../shared/i18n.ts';
 
 type Db = Pool | PoolClient;
 const iso = (d: Date) => d.toISOString();
 const json = (v: unknown) => JSON.stringify(v);
-const notFound = (what: string) => new HttpError(404, 'not_found', `${what} no encontrada`);
-const locked = () => new HttpError(403, 'locked', 'Esta página está bloqueada y no se puede editar');
-const noEdit = () => new HttpError(403, 'forbidden', 'No tienes permiso para editar esta página');
-const needFull = () => new HttpError(403, 'forbidden', 'Mover esta página a un lugar con otro acceso necesita acceso completo a ella');
+const notFound = (what: string) => new HttpError(404, 'not_found', tr('{0} no encontrada', what));
+const locked = () => new HttpError(403, 'locked', tr('Esta página está bloqueada y no se puede editar'));
+const noEdit = () => new HttpError(403, 'forbidden', tr('No tienes permiso para editar esta página'));
+const needFull = () => new HttpError(403, 'forbidden', tr('Mover esta página a un lugar con otro acceso necesita acceso completo a ella'));
 const same = (a: Access, b: Access) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Who is asking, resolved per request. role 'editor' = member of the Editores group; canEdit = may create root pages
@@ -68,6 +69,11 @@ export function createStore(pool: Pool) {
     return v ? JSON.parse(v) : DEFAULT_ACCESS;
   }
 
+  async function settings(db: Db = pool): Promise<Settings> {
+    const v = (await db.query(`select value from app_meta where key = 'settings'`)).rows[0]?.value;
+    return { homePageId: null, archivePageId: null, labels: {}, ...(v ? JSON.parse(v) : {}) };
+  }
+
   /** The viewer's level on every page (trash included). One pass over all pages. */
   async function levels(db: Db, v: Viewer): Promise<Map<string, Level>> {
     const rows = (await db.query('select id, parent_id, access from pages')).rows;
@@ -94,10 +100,10 @@ export function createStore(pool: Pool) {
   /** 404 unless the page is live and the viewer can see it; returns its ancestry and the viewer's level. */
   async function pageLevel(db: Db, id: string, v: Viewer): Promise<{ a: Link[]; level: Level; def: Access }> {
     const a = await ancestry(db, id);
-    if (!a.length || a[0].deleted) throw notFound('Página');
+    if (!a.length || a[0].deleted) throw notFound(tr('Página'));
     const def = await defaultAccess(db);
     const level = levelOf(chainOf(a), def, v);
-    if (level === 'none') throw notFound('Página');
+    if (level === 'none') throw notFound(tr('Página'));
     return { a, level, def };
   }
   /** 404 when missing/in trash/invisible, 403 without Edit or when it or an ancestor is locked. */
@@ -125,12 +131,12 @@ export function createStore(pool: Pool) {
         const fresh = (val as string[]).filter((x) => !old.has(x));
         if (fresh.length && col.type === 'files') {
           const rows = (await db.query('select id, page_id from files where id = any($1::text[])', [fresh])).rows;
-          for (const f of fresh) { const r = rows.find((x) => x.id === f); if (!r || !(await seeing(r.page_id))) throw new HttpError(400, 'bad_cell', `Archivo no encontrado en «${col.name.slice(0, 60)}»`); }
+          for (const f of fresh) { const r = rows.find((x) => x.id === f); if (!r || !(await seeing(r.page_id))) throw new HttpError(400, 'bad_cell', tr('Archivo no encontrado en «{0}»', col.name.slice(0, 60))); }
         }
         if (fresh.length && col.type === 'relation') {
-          if (!col.relationDb) throw new HttpError(400, 'bad_cell', `Elige primero la base de datos relacionada de «${col.name.slice(0, 60)}»`);
+          if (!col.relationDb) throw new HttpError(400, 'bad_cell', tr('Elige primero la base de datos relacionada de «{0}»', col.name.slice(0, 60)));
           const rows = (await db.query('select r.id, d.page_id from db_rows r join databases d on d.id = r.database_id join pages p on p.id = d.page_id where r.id = any($1::text[]) and r.database_id = $2 and r.deleted_at is null and p.deleted_at is null', [fresh, col.relationDb])).rows;
-          for (const f of fresh) { const r = rows.find((x) => x.id === f); if (!r || !(await seeing(r.page_id))) throw new HttpError(400, 'bad_cell', `La fila relacionada no existe o no tienes acceso («${col.name.slice(0, 60)}»)`); }
+          for (const f of fresh) { const r = rows.find((x) => x.id === f); if (!r || !(await seeing(r.page_id))) throw new HttpError(400, 'bad_cell', tr('La fila relacionada no existe o no tienes acceso («{0}»)', col.name.slice(0, 60))); }
         }
       }
       out[id] = val;
@@ -182,7 +188,7 @@ export function createStore(pool: Pool) {
     let sibs = await read();
     if (afterId === undefined) return sibs.length ? sibs[sibs.length - 1].sort + 1 : 1;
     const at = afterId === null ? -1 : sibs.findIndex((s) => s.id === afterId);
-    if (afterId !== null && at < 0) throw new HttpError(400, 'bad_request', 'afterId no es un hermano de destino');
+    if (afterId !== null && at < 0) throw new HttpError(400, 'bad_request', tr('afterId no es un hermano de destino'));
     if (at >= 0 && at + 1 < sibs.length && sibs[at + 1].sort - sibs[at].sort < 1e-9) {
       await c.query(`update ${table} t set sort = v.s from (select unnest($1::text[]) id, unnest($2::float8[]) s) v where t.id = v.id`, [sibs.map((s) => s.id), sibs.map((_, i) => i + 1)]);
       sibs = await read();
@@ -197,7 +203,7 @@ export function createStore(pool: Pool) {
     const ids = a.grants.filter((g) => g.type === 'group').map((g) => g.id);
     if (!ids.length) return;
     const found = new Set((await db.query('select id from groups where id = any($1::text[])', [ids])).rows.map((x) => x.id));
-    if (ids.some((x) => !found.has(x))) throw new HttpError(400, 'bad_group', 'Ese grupo no existe');
+    if (ids.some((x) => !found.has(x))) throw new HttpError(400, 'bad_group', tr('Ese grupo no existe'));
   }
 
   const PAGE_SCOPE = 'parent_id is not distinct from $1';
@@ -234,16 +240,16 @@ export function createStore(pool: Pool) {
 
     async homePageId(v: Viewer): Promise<string | null> {
       const r = await pool.query(
-        `select id from pages where deleted_at is null and (title = 'Portada de la wiki' or parent_id is null) and id <> all($1::text[])
-         order by (title = 'Portada de la wiki') desc, (parent_id is null) desc, sort, id limit 1`,
-        [await hiddenIds(pool, v)],
+        `select id from pages where deleted_at is null and (id = $2 or parent_id is null) and id <> all($1::text[])
+         order by (id = $2) desc, sort, id limit 1`,
+        [await hiddenIds(pool, v), (await settings()).homePageId ?? ''],
       );
       return r.rows[0]?.id ?? null;
     },
 
     async getPage(id: string, v: Viewer): Promise<Page> {
       const r = await pool.query('select * from pages where id = $1 and deleted_at is null', [id]);
-      if (!r.rows[0]) throw notFound('Página');
+      if (!r.rows[0]) throw notFound(tr('Página'));
       await assertVisiblePage(pool, id, v);
       return buildPage(pool, r.rows[0], v);
     },
@@ -269,7 +275,7 @@ export function createStore(pool: Pool) {
       const email = v.email;
       const out = await tx(async (c) => {
         const cur = (await c.query('select * from pages where id = $1 and deleted_at is null for update', [id])).rows[0];
-        if (!cur) throw notFound('Página');
+        if (!cur) throw notFound(tr('Página'));
         await assertWritablePage(c, id, v);
         if (cur.version !== u.version) return { conflict: cur };
         // Like Notion, one snapshot per person per 10 minutes: autosave states of the same editing session are skipped.
@@ -288,7 +294,7 @@ export function createStore(pool: Pool) {
         );
         return { row: r.rows[0] };
       });
-      if ('conflict' in out) throw new HttpError(409, 'conflict', 'La página cambió mientras la editabas', { current: await buildPage(pool, out.conflict, v) });
+      if ('conflict' in out) throw new HttpError(409, 'conflict', tr('La página cambió mientras la editabas'), { current: await buildPage(pool, out.conflict, v) });
       return buildPage(pool, out.row, v);
     },
 
@@ -298,9 +304,9 @@ export function createStore(pool: Pool) {
         const { a: me, level, def } = await assertWritablePage(c, id, v);
         let to = def; // the access it would inherit at the new place
         if (parentId !== null) {
-          if (parentId === id) throw new HttpError(400, 'cycle', 'Una página no puede moverse dentro de sí misma');
+          if (parentId === id) throw new HttpError(400, 'cycle', tr('Una página no puede moverse dentro de sí misma'));
           const { a: dest } = await assertWritablePage(c, parentId, v);
-          if (dest.some((a) => a.id === id)) throw new HttpError(400, 'cycle', 'No se puede mover una página dentro de una de sus subpáginas');
+          if (dest.some((a) => a.id === id)) throw new HttpError(400, 'cycle', tr('No se puede mover una página dentro de una de sus subpáginas'));
           to = effective(chainOf(dest), def);
         } else if (!v.canEdit) throw noEdit();
         // moving changes who can see a page that inherits (and its subpages): only with Full access
@@ -332,7 +338,7 @@ export function createStore(pool: Pool) {
     async getVersion(id: string, n: number, v: Viewer): Promise<VersionDetail> {
       await assertVisiblePage(pool, id, v);
       const x = (await pool.query('select * from page_versions where page_id = $1 and version = $2', [id, n])).rows[0];
-      if (!x) throw notFound('Versión');
+      if (!x) throw notFound(tr('Versión'));
       return { n: x.version, title: x.title, icon: x.icon, props: x.props, content: fixCodeStyles(x.content), updatedAt: iso(x.at), updatedBy: x.by };
     },
     async restoreVersion(id: string, version: number, n: number, viewer: Viewer): Promise<Page> {
@@ -355,11 +361,11 @@ export function createStore(pool: Pool) {
       await tx(async (c) => {
         await c.query('select pg_advisory_xact_lock(7340002)');
         const p = (await c.query('select id, parent_id, deleted_at, access from pages where id = $1 for update', [id])).rows[0];
-        if (!p || !p.deleted_at) throw notFound('Página en la papelera');
+        if (!p || !p.deleted_at) throw notFound(tr('Página en la papelera'));
         const mine = await ancestry(c, id);
         const def = await defaultAccess(c);
         const level = levelOf(chainOf(mine), def, v);
-        if (level === 'none') throw notFound('Página en la papelera');
+        if (level === 'none') throw notFound(tr('Página en la papelera'));
         if (!atLeast(level, 'edit')) throw noEdit();
         let parent: string | null = null; // back under its parent if that is live (same access as before), else at the root
         if (p.parent_id) {
@@ -394,6 +400,7 @@ export function createStore(pool: Pool) {
       const likes = terms.map((t) => `%${t.replace(/[\\%_]/g, '\\$&')}%`);
       const hidden = await hiddenIds(pool, v);
       const hiddenSet = new Set(hidden);
+      const archiveId = (await settings()).archivePageId;
       const all = await pool.query('select id, parent_id, title from pages where deleted_at is null');
       const byId = new Map<string, { id: string; parent_id: string | null; title: string }>(all.rows.map((r) => [r.id, r]));
       /** folded titles of the ancestors, so "política vacaciones" finds Vacaciones inside Políticas y prestaciones */
@@ -421,12 +428,12 @@ export function createStore(pool: Pool) {
           [likes, hidden],
         ),
       ]);
-      /** visible ancestors' titles (root first), depth, and whether it lives under "99. Archivo" */
+      /** visible ancestors' titles (root first), depth, and whether it is the archive page or lives under it */
       const chain = (id: string) => {
         const names: string[] = [];
-        let root = byId.get(id)?.title ?? '';
-        for (let p = byId.get(id)?.parent_id, n = 0; p && n < 100; p = byId.get(p)?.parent_id, n++) if (!hiddenSet.has(p)) { names.unshift(byId.get(p)?.title ?? ''); root = byId.get(p)?.title ?? ''; }
-        return { path: names.join(' / '), depth: names.length, archived: /^99\b/.test(fold(root)) };
+        let archived = id === archiveId;
+        for (let p = byId.get(id)?.parent_id, n = 0; p && n < 100; p = byId.get(p)?.parent_id, n++) { archived ||= p === archiveId; if (!hiddenSet.has(p)) names.unshift(byId.get(p)?.title ?? ''); }
+        return { path: names.join(' / '), depth: names.length, archived };
       };
       const wordAt = (t: string, x: string) => new RegExp(`(^|[^a-z0-9\u00f1])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(x);
       /** title match beats body-only match; closer to the root and shorter titles win ties; the archive goes last */
@@ -490,20 +497,20 @@ export function createStore(pool: Pool) {
     // ───────────── databases ─────────────
     async getDatabase(id: string, v: Viewer): Promise<Database> {
       const d = (await pool.query('select d.*, p.deleted_at as page_deleted from databases d join pages p on p.id = d.page_id where d.id = $1', [id])).rows[0];
-      if (!d || d.page_deleted) throw notFound('Base de datos');
+      if (!d || d.page_deleted) throw notFound(tr('Base de datos'));
       const [anc, rows, def] = await Promise.all([
         ancestry(pool, d.page_id),
         pool.query('select * from db_rows where database_id = $1 and deleted_at is null order by sort, id', [id]),
         defaultAccess(pool),
       ]);
       const level = levelOf(chainOf(anc), def, v);
-      if (level === 'none') throw notFound('Base de datos');
+      if (level === 'none') throw notFound(tr('Base de datos'));
       const fileCols = (d.columns as Column[]).filter((c) => c.type === 'files').map((c) => c.id);
       const fileIds = [...new Set(rows.rows.flatMap((r) => fileCols.flatMap((c) => (Array.isArray(r.cells[c]) ? (r.cells[c] as unknown[]).filter((x): x is string => typeof x === 'string') : []))))];
       const files: Record<string, { name: string; type: string }> = {};
       if (fileIds.length) {
         const hidden = v.isAdmin ? new Set<string>() : new Set(await hiddenIds(pool, v));
-        for (const f of (await pool.query('select id, name, content_type, page_id from files where id = any($1::text[])', [fileIds])).rows) if (!f.page_id || !hidden.has(f.page_id)) files[f.id] = { name: f.name ?? 'archivo', type: f.content_type ?? '' };
+        for (const f of (await pool.query('select id, name, content_type, page_id from files where id = any($1::text[])', [fileIds])).rows) if (!f.page_id || !hidden.has(f.page_id)) files[f.id] = { name: f.name ?? tr('archivo'), type: f.content_type ?? '' };
       }
       return {
         id: d.id, pageId: d.page_id, title: d.title, columns: d.columns, views: d.views,
@@ -543,8 +550,8 @@ export function createStore(pool: Pool) {
       const email = v.email;
       await assertWritablePage(pool, pageId, v);
       const id = randomUUID();
-      const columns: Column[] = [{ id: 'c_' + randomUUID().slice(0, 8), name: 'Nombre', type: 'title' }];
-      const views: DbView[] = [{ id: 'v_' + randomUUID().slice(0, 8), name: 'Tabla', type: 'table' }];
+      const columns: Column[] = [{ id: 'c_' + randomUUID().slice(0, 8), name: tr('Nombre'), type: 'title' }];
+      const views: DbView[] = [{ id: 'v_' + randomUUID().slice(0, 8), name: tr('Tabla'), type: 'table' }];
       await pool.query('insert into databases (id, page_id, title, columns, views, updated_by) values ($1, $2, $3, $4, $5, $6)', [id, pageId, '', json(columns), json(views), email]);
       return store.getDatabase(id, v);
     },
@@ -567,8 +574,8 @@ export function createStore(pool: Pool) {
 
     async patchDatabase(id: string, u: DatabaseUpdate, v: Viewer): Promise<Database> {
       const pageId = (await pool.query('select page_id from databases where id = $1', [id])).rows[0]?.page_id;
-      if (!pageId) throw notFound('Base de datos');
-      await assertWritablePage(pool, pageId, v).catch((e) => { throw e instanceof HttpError && e.status === 404 ? notFound('Base de datos') : e; });
+      if (!pageId) throw notFound(tr('Base de datos'));
+      await assertWritablePage(pool, pageId, v).catch((e) => { throw e instanceof HttpError && e.status === 404 ? notFound(tr('Base de datos')) : e; });
       const email = v.email;
       let reindex = false;
       if (u.columns) {
@@ -577,7 +584,7 @@ export function createStore(pool: Pool) {
         for (const c of u.columns) {
           if (c.type !== 'relation' || !c.relationDb || old.some((o) => o.id === c.id && o.relationDb === c.relationDb)) continue;
           const t = (await pool.query('select d.page_id from databases d join pages p on p.id = d.page_id where d.id = $1 and p.deleted_at is null', [c.relationDb])).rows[0];
-          if (!t || hidden.has(t.page_id)) throw new HttpError(400, 'bad_column', `La base de datos relacionada de «${c.name.slice(0, 60)}» no existe o no tienes acceso`);
+          if (!t || hidden.has(t.page_id)) throw new HttpError(400, 'bad_column', tr('La base de datos relacionada de «{0}» no existe o no tienes acceso', c.name.slice(0, 60)));
         }
         const sig = (cs: Column[]) => json(cs.map(({ width: _w, ...rest }) => rest));
         reindex = (u.columns.some((c) => c.type === 'formula') || old.some((c) => c.type === 'formula')) && sig(old) !== sig(u.columns);
@@ -587,7 +594,7 @@ export function createStore(pool: Pool) {
            version = version + 1, updated_at = now(), updated_by = $6 where id = $1 and version = $2 returning id`,
         [id, u.version, u.title ?? null, u.columns ? json(u.columns) : null, u.views ? json(u.views) : null, email],
       );
-      if (!r.rows[0]) throw new HttpError(409, 'conflict', 'La base de datos cambió mientras la editabas', { current: await store.getDatabase(id, v) });
+      if (!r.rows[0]) throw new HttpError(409, 'conflict', tr('La base de datos cambió mientras la editabas'), { current: await store.getDatabase(id, v) });
       if (reindex) await reindexRows(id); // formula results are part of the search text
       return store.getDatabase(id, v);
     },
@@ -596,7 +603,7 @@ export function createStore(pool: Pool) {
       const email = v.email;
       const id = await tx(async (c) => {
         const d = (await c.query('select page_id, columns from databases where id = $1', [databaseId])).rows[0];
-        if (!d) throw notFound('Base de datos');
+        if (!d) throw notFound(tr('Base de datos'));
         await assertWritablePage(c, d.page_id, v);
         const cells = await checkCells(c, v, d.columns, i.cells ?? {});
         const sort = await sortAfter(c, 'db_rows', 'database_id = $1', databaseId, i.afterId);
@@ -609,7 +616,7 @@ export function createStore(pool: Pool) {
 
     async rowPage(rowId: string, v: Viewer): Promise<string> {
       const r = (await pool.query('select d.page_id from db_rows r join databases d on d.id = r.database_id where r.id = $1 and r.deleted_at is null', [rowId])).rows[0];
-      if (!r) throw notFound('Fila');
+      if (!r) throw notFound(tr('Fila'));
       await assertWritablePage(pool, r.page_id, v);
       return r.page_id;
     },
@@ -630,7 +637,7 @@ export function createStore(pool: Pool) {
       );
       if (!r.rows[0]) {
         const cur = (await pool.query('select * from db_rows where id = $1 and deleted_at is null', [id])).rows[0];
-        throw cur ? new HttpError(409, 'conflict', 'La fila cambió mientras la editabas', { current: rowOf(cur) }) : notFound('Fila');
+        throw cur ? new HttpError(409, 'conflict', tr('La fila cambió mientras la editabas'), { current: rowOf(cur) }) : notFound(tr('Fila'));
       }
       if (u.cells) { // keep the search index in step with the merged cells
         const cols = (await pool.query('select columns from databases where id = $1', [r.rows[0].database_id])).rows[0]?.columns ?? [];
@@ -656,7 +663,7 @@ export function createStore(pool: Pool) {
     /** Undo deleteRow (same permission rules: the viewer must be able to edit the database's page). */
     async restoreRow(id: string, v: Viewer): Promise<void> {
       const r = (await pool.query('select d.page_id from db_rows r join databases d on d.id = r.database_id where r.id = $1 and r.deleted_at is not null', [id])).rows[0];
-      if (!r) throw notFound('Fila');
+      if (!r) throw notFound(tr('Fila'));
       await assertWritablePage(pool, r.page_id, v);
       await pool.query('update db_rows set deleted_at = null where id = $1', [id]);
     },
@@ -677,11 +684,11 @@ export function createStore(pool: Pool) {
       await tx(async (c) => {
         await c.query('select pg_advisory_xact_lock(7340002)'); // same lock as moves: the chain cannot change under us
         const cur = await store.getAccess(id, v, c);
-        if (!cur.canShare) throw new HttpError(403, 'forbidden', 'Necesitas acceso completo para cambiar quién ve esta página');
+        if (!cur.canShare) throw new HttpError(403, 'forbidden', tr('Necesitas acceso completo para cambiar quién ve esta página'));
         if (access) await assertGroups(c, access);
         const def = await defaultAccess(c);
         const parentEff = effective(chainOf((await ancestry(c, id)).slice(1)), def);
-        if (!v.isAdmin && levelIn(access ?? parentEff, v) !== 'full') throw new HttpError(400, 'self_lockout', 'No puedes quitarte tu propio acceso completo');
+        if (!v.isAdmin && levelIn(access ?? parentEff, v) !== 'full') throw new HttpError(400, 'self_lockout', tr('No puedes quitarte tu propio acceso completo'));
         await c.query('update pages set access = $2 where id = $1', [id, access ? json(access) : null]);
         await c.query('insert into access_log ("by", page_id, before, after) values ($1, $2, $3, $4)', [v.email, id, cur.own ? json(cur.own) : null, access ? json(access) : null]);
       });
@@ -697,6 +704,23 @@ export function createStore(pool: Pool) {
       return defaultAccess();
     },
 
+    // ───────────── settings ─────────────
+    settings: () => settings(),
+    async setSettings(u: { homePageId?: string | null; archivePageId?: string | null; labels?: Record<string, string> }, v: Viewer): Promise<Settings> {
+      for (const id of [u.homePageId, u.archivePageId]) if (id) await pageLevel(pool, id, v);
+      return tx(async (c) => {
+        await c.query('select pg_advisory_xact_lock(7340003)'); // two admins at once must not undo each other
+        const cur = await settings(c);
+        const next: Settings = {
+          homePageId: u.homePageId !== undefined ? u.homePageId : cur.homePageId,
+          archivePageId: u.archivePageId !== undefined ? u.archivePageId : cur.archivePageId,
+          labels: Object.fromEntries(Object.entries({ ...cur.labels, ...u.labels }).filter(([, x]) => x)),
+        };
+        await c.query(`insert into app_meta (key, value) values ('settings', $1) on conflict (key) do update set value = $1`, [json(next)]);
+        return next;
+      });
+    },
+
     // ───────────── groups ─────────────
     async groupsOf(email: string): Promise<string[]> {
       return (await pool.query('select group_id from group_members where email = $1', [email])).rows.map((x) => x.group_id);
@@ -709,15 +733,15 @@ export function createStore(pool: Pool) {
     async createGroup(name: string, by: string): Promise<string> {
       const id = 'g_' + randomUUID().slice(0, 8);
       try { await pool.query('insert into groups (id, name, created_by) values ($1, $2, $3)', [id, name, by]); }
-      catch (e: any) { if (e?.code === '23505') throw new HttpError(409, 'conflict', 'Ya existe un grupo con ese nombre'); throw e; }
+      catch (e: any) { if (e?.code === '23505') throw new HttpError(409, 'conflict', tr('Ya existe un grupo con ese nombre')); throw e; }
       return id;
     },
     async patchGroup(id: string, u: { name?: string; members?: string[] }, by: string): Promise<void> {
       await tx(async (c) => {
-        if (!(await c.query('select 1 from groups where id = $1 for update', [id])).rowCount) throw notFound('Grupo');
+        if (!(await c.query('select 1 from groups where id = $1 for update', [id])).rowCount) throw notFound(tr('Grupo'));
         if (u.name !== undefined) {
           try { await c.query('update groups set name = $2 where id = $1', [id, u.name]); }
-          catch (e: any) { if (e?.code === '23505') throw new HttpError(409, 'conflict', 'Ya existe un grupo con ese nombre'); throw e; }
+          catch (e: any) { if (e?.code === '23505') throw new HttpError(409, 'conflict', tr('Ya existe un grupo con ese nombre')); throw e; }
         }
         if (u.members) {
           await c.query('delete from group_members where group_id = $1 and email <> all($2::text[])', [id, u.members]);
@@ -727,9 +751,9 @@ export function createStore(pool: Pool) {
     },
     /** Also removes the group's grants everywhere, so a future group never inherits them. */
     async deleteGroup(id: string): Promise<void> {
-      if (id === 'editores') throw new HttpError(409, 'fixed_group', 'El grupo Editores no se puede borrar');
+      if (id === 'editores') throw new HttpError(409, 'fixed_group', tr('Este grupo no se puede borrar'));
       await tx(async (c) => {
-        if (!(await c.query('delete from groups where id = $1', [id])).rowCount) throw notFound('Grupo');
+        if (!(await c.query('delete from groups where id = $1', [id])).rowCount) throw notFound(tr('Grupo'));
         const strip = `(select coalesce(jsonb_agg(g), '[]'::jsonb) from jsonb_array_elements(%s->'grants') g where not (g->>'type' = 'group' and g->>'id' = $1))`;
         await c.query(`update pages set access = jsonb_set(access, '{grants}', ${strip.replace('%s', 'access')}) where access is not null and access->'grants' @> $2::jsonb`, [id, json([{ type: 'group', id }])]);
         const def = await defaultAccess(c);

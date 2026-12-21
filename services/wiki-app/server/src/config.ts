@@ -1,4 +1,6 @@
 import { resolve } from 'node:path';
+import { LANGS, isLang } from '../../shared/i18n.ts';
+import type { Lang } from '../../shared/i18n.ts';
 
 export interface Config {
   port: number;
@@ -9,6 +11,7 @@ export interface Config {
   googleClientSecret: string;
   allowedDomain: string;
   orgName: string; // ORG_NAME: shown in the UI ("Wiki de Acme"); empty = just "Wiki"
+  defaultLang: Lang; // DEFAULT_LANG: language until a person picks theirs (kw_lang cookie)
   denyEmails: Set<string>;
   sessionKey: string;
   adminEmails: Set<string>; // ADMIN_EMAILS: always admins, cannot be demoted from the app
@@ -35,6 +38,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const publicUrl = need('PUBLIC_URL').replace(/\/+$/, '');
   const editors = list(env.EDITOR_EMAILS);
   const g = (k: string) => (authDevLogin ? (env[k] ?? '') : need(k)); // Google is optional only with dev login
+  const defaultLang = env.DEFAULT_LANG || 'en';
+  if (!isLang(defaultLang)) throw new Error(`DEFAULT_LANG must be one of: ${Object.keys(LANGS).join(', ')}`);
   return {
     port: Number(env.PORT ?? 3100),
     publicUrl,
@@ -44,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     googleClientSecret: g('GOOGLE_CLIENT_SECRET'),
     allowedDomain: need('ALLOWED_DOMAIN').toLowerCase(),
     orgName: env.ORG_NAME?.trim() ?? '',
+    defaultLang,
     denyEmails: new Set(list(env.DENY_EMAILS)),
     sessionKey,
     adminEmails: new Set(list(env.ADMIN_EMAILS)),

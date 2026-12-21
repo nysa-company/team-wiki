@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { SideMenuExtension, SuggestionMenu } from '@blocknote/core/extensions';
-import { es } from '@blocknote/core/locales';
+import { en, es } from '@blocknote/core/locales';
 import { BlockNoteView } from '@blocknote/mantine';
 import { DragHandleMenu, getDefaultReactSlashMenuItems, BlockColorsItem, RemoveBlockItem, SideMenu, SideMenuController, SuggestionMenuController, useComponentsContext, useCreateBlockNote, useExtensionState, type DefaultReactSuggestionItem } from '@blocknote/react';
 import type { Block } from '../../shared/contract.ts';
@@ -10,6 +10,9 @@ import { ApiError, createDatabase, createPage, duplicateDatabase, getDatabase, p
 import { COLOR_LABEL, NOTION_COLORS, schema, type WikiEditor } from './schema';
 import { allPages, norm, refreshTree, showToast, uid } from './store';
 import { PageIcon } from './ui';
+import { lang, tr } from '../../shared/i18n.ts';
+
+const DICT = lang() === 'es' ? es : en;
 
 function CalloutColorItem({ editor }: { editor: WikiEditor }) {
   const C = useComponentsContext()!;
@@ -32,10 +35,10 @@ function CalloutColorItem({ editor }: { editor: WikiEditor }) {
 
 // "Convertir en…" like Notion. Only blocks with plain inline text can change type (not images, tables, dividers, databases).
 const TURN_INTO: { label: string; type: string; props?: Record<string, unknown> }[] = [
-  { label: 'Texto', type: 'paragraph' }, { label: 'Título 1', type: 'heading', props: { level: 1 } }, { label: 'Título 2', type: 'heading', props: { level: 2 } },
-  { label: 'Título 3', type: 'heading', props: { level: 3 } }, { label: 'Lista con viñetas', type: 'bulletListItem' }, { label: 'Lista numerada', type: 'numberedListItem' },
-  { label: 'Lista de tareas', type: 'checkListItem' }, { label: 'Lista desplegable', type: 'toggleListItem' }, { label: 'Cita', type: 'quote' },
-  { label: 'Aviso', type: 'callout' }, { label: 'Código', type: 'codeBlock' },
+  { label: tr('Texto'), type: 'paragraph' }, { label: tr('Título 1'), type: 'heading', props: { level: 1 } }, { label: tr('Título 2'), type: 'heading', props: { level: 2 } },
+  { label: tr('Título 3'), type: 'heading', props: { level: 3 } }, { label: tr('Lista con viñetas'), type: 'bulletListItem' }, { label: tr('Lista numerada'), type: 'numberedListItem' },
+  { label: tr('Lista de tareas'), type: 'checkListItem' }, { label: tr('Lista desplegable'), type: 'toggleListItem' }, { label: tr('Cita'), type: 'quote' },
+  { label: tr('Aviso'), type: 'callout' }, { label: tr('Código'), type: 'codeBlock' },
 ];
 const isCurrent = (b: { type: string; props: Record<string, unknown> }, t: (typeof TURN_INTO)[number]) => b.type === t.type && (b.type !== 'heading' || b.props.level === t.props?.level);
 
@@ -47,7 +50,7 @@ function TurnIntoItem({ editor }: { editor: WikiEditor }) {
   const turn = (t: (typeof TURN_INTO)[number]) => editor.updateBlock(block.id, { type: t.type, props: t.props ?? {} } as never);
   return (
     <C.Generic.Menu.Root position="right" sub portalElement={null}>
-      <C.Generic.Menu.Trigger sub><C.Generic.Menu.Item className="bn-menu-item" subTrigger>Convertir en</C.Generic.Menu.Item></C.Generic.Menu.Trigger>
+      <C.Generic.Menu.Trigger sub><C.Generic.Menu.Item className="bn-menu-item" subTrigger>{tr('Convertir en')}</C.Generic.Menu.Item></C.Generic.Menu.Trigger>
       <C.Generic.Menu.Dropdown sub className="bn-menu-dropdown n-turn-menu">
         {TURN_INTO.map((t) => <C.Generic.Menu.Item key={t.label} className="bn-menu-item" checked={isCurrent(block, t)} onClick={() => turn(t)}>{t.label}</C.Generic.Menu.Item>)}
       </C.Generic.Menu.Dropdown>
@@ -60,7 +63,7 @@ function DuplicateItem({ editor }: { editor: WikiEditor }) {
   const C = useComponentsContext()!;
   if (!block) return null;
   const strip = (b: Record<string, unknown>): Record<string, unknown> => ({ ...b, id: undefined, children: ((b.children as Record<string, unknown>[]) ?? []).map(strip) });
-  return <C.Generic.Menu.Item className="bn-menu-item" onClick={() => { const b = editor.getBlock(block.id); if (b) editor.insertBlocks([strip(b as never) as never], b.id, 'after'); }}>Duplicar</C.Generic.Menu.Item>;
+  return <C.Generic.Menu.Item className="bn-menu-item" onClick={() => { const b = editor.getBlock(block.id); if (b) editor.insertBlocks([strip(b as never) as never], b.id, 'after'); }}>{tr('Duplicar')}</C.Generic.Menu.Item>;
 }
 
 // Extra Spanish words for the slash menu (BlockNote's own aliases miss "título", "tarea", "código", "separador"…).
@@ -78,7 +81,7 @@ function pageItems(editor: WikiEditor, query: string): DefaultReactSuggestionIte
   const words = norm(query).split(/\s+/).filter(Boolean); // "politica vac" finds "Política de vacaciones"
   const seen = new Map<string, number>();
   return allPages().filter((p) => { const t = norm(p.title); return words.every((w) => t.includes(w)); }).slice(0, 10).map((p) => {
-    const title = p.title || 'Sin título', n = seen.get(title) ?? 0; seen.set(title, n + 1);
+    const title = p.title || tr('Sin título'), n = seen.get(title) ?? 0; seen.set(title, n + 1);
     return {
       // BlockNote keys menu rows by title and pages often share one: invisible suffixes keep React from showing stale rows that insert the wrong page.
       title: title + '\u200b'.repeat(n), subtext: p.path || undefined, icon: <PageIcon icon={p.icon} />,
@@ -90,11 +93,11 @@ function pageItems(editor: WikiEditor, query: string): DefaultReactSuggestionIte
 export function RichEditor({ initial, editable, pageId, onChange, onEditor, children }: { initial: Block[]; editable: boolean; pageId: string; onChange?: (editor: WikiEditor) => void; onEditor?: (editor: WikiEditor) => void; children?: ReactNode }) {
   const editor = useCreateBlockNote({
     schema,
-    dictionary: { ...es, placeholders: { ...es.placeholders, default: "Escribe algo o '/' para comandos" } },
+    dictionary: { ...DICT, placeholders: { ...DICT.placeholders, default: tr('Escribe algo o \'/\' para comandos') } },
     initialContent: initial.length ? (initial as never) : undefined,
     uploadFile: async (f: File) => {
       try { return await uploadFile(f, pageId); }
-      catch (err) { showToast(err instanceof ApiError && err.status === 413 ? 'El archivo pesa más de 25 MB.' : 'No se pudo subir el archivo.'); throw err; }
+      catch (err) { showToast(err instanceof ApiError && err.status === 413 ? tr('El archivo pesa más de 25 MB.') : tr('No se pudo subir el archivo.')); throw err; }
     },
     resolveFileUrl,
     dropCursor: columnDropCursor,
@@ -134,7 +137,7 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
           const copy = await duplicateDatabase(dbId, pageId);
           dbChecked.current.add(copy.id);
           if (ed.getBlock(b.id)) ed.updateBlock(b.id, { props: { databaseId: copy.id } } as never);
-        } catch { showToast('No se pudo copiar la base de datos.'); } finally { dbBusy.current.delete(b.id); }
+        } catch { showToast(tr('No se pudo copiar la base de datos.')); } finally { dbBusy.current.delete(b.id); }
       })();
     }
   };
@@ -156,30 +159,30 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
   }, [editor, pageId]);
   const slashItems = async (query: string) => {
     const items = getDefaultReactSlashMenuItems(editor) as unknown as (DefaultReactSuggestionItem & { group?: string; key?: string })[];
-    const basic = items.find((i) => i.key === 'paragraph')?.group ?? 'Bloques básicos';
+    const basic = items.find((i) => i.key === 'paragraph')?.group ?? tr('Bloques básicos');
     const mkDb = (board: boolean) => async () => {
       try {
         let db = await createDatabase(pageId);
         if (board) {
-          const col = { id: uid(), name: 'Estado', type: 'select' as const, options: [{ id: uid(), value: 'Por hacer', color: 'gray' as const }, { id: uid(), value: 'En curso', color: 'blue' as const }, { id: uid(), value: 'Listo', color: 'green' as const }] };
-          db = await patchDatabase(db.id, { version: db.version, columns: [...db.columns, col], views: [{ id: uid(), name: 'Tablero', type: 'board', groupBy: col.id }, ...db.views] });
+          const col = { id: uid(), name: tr('Estado'), type: 'select' as const, options: [{ id: uid(), value: tr('Por hacer'), color: 'gray' as const }, { id: uid(), value: tr('En curso'), color: 'blue' as const }, { id: uid(), value: tr('Listo'), color: 'green' as const }] };
+          db = await patchDatabase(db.id, { version: db.version, columns: [...db.columns, col], views: [{ id: uid(), name: tr('Tablero'), type: 'board', groupBy: col.id }, ...db.views] });
         }
         insertOrUpdateBlockForSlashMenu(editor, { type: 'database', props: { databaseId: db.id } } as never);
-      } catch { showToast('No se pudo crear la base de datos.'); }
+      } catch { showToast(tr('No se pudo crear la base de datos.')); }
     };
     const extra: (DefaultReactSuggestionItem & { group: string; key: string })[] = [
-      { key: 'callout', title: 'Recuadro', subtext: 'Destaca un texto con un ícono', aliases: ['callout', 'recuadro', 'nota', 'aviso'], group: basic, icon: <span>💡</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never) },
-      ...[2, 3, 4].map((n) => ({ key: `columns-${n}`, title: `${n} columnas`, subtext: `${n} columnas lado a lado`, aliases: ['columnas', 'columns', 'dos columnas', 'tres columnas', 'cuatro columnas', 'dividir'], group: basic, icon: <span>▥</span>, onItemClick: () => insertColumns(editor, n) })),
-      { key: 'db-table', title: 'Base de datos: tabla', subtext: 'Tabla con propiedades', aliases: ['database', 'base de datos', 'tabla', 'table'], group: 'Bases de datos', icon: <span>▦</span>, onItemClick: mkDb(false) },
-      { key: 'db-board', title: 'Base de datos: tablero', subtext: 'Tablero estilo kanban', aliases: ['database', 'base de datos', 'tablero', 'board', 'kanban'], group: 'Bases de datos', icon: <span>▥</span>, onItemClick: mkDb(true) },
-      { key: 'new-page', title: 'Página', subtext: 'Crea una subpágina aquí', aliases: ['page', 'pagina', 'subpagina', 'subpágina'], group: 'Bases de datos', icon: <span>📄</span>, onItemClick: async () => {
+      { key: 'callout', title: tr('Recuadro'), subtext: tr('Destaca un texto con un ícono'), aliases: ['callout', 'recuadro', 'nota', 'aviso'], group: basic, icon: <span>💡</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never) },
+      ...[2, 3, 4].map((n) => ({ key: `columns-${n}`, title: tr('{0} columnas', n), subtext: tr('{0} columnas lado a lado', n), aliases: ['columnas', 'columns', 'dos columnas', 'tres columnas', 'cuatro columnas', 'dividir'], group: basic, icon: <span>▥</span>, onItemClick: () => insertColumns(editor, n) })),
+      { key: 'db-table', title: tr('Base de datos: tabla'), subtext: tr('Tabla con propiedades'), aliases: ['database', 'base de datos', 'tabla', 'table'], group: tr('Bases de datos'), icon: <span>▦</span>, onItemClick: mkDb(false) },
+      { key: 'db-board', title: tr('Base de datos: tablero'), subtext: tr('Tablero estilo kanban'), aliases: ['database', 'base de datos', 'tablero', 'board', 'kanban'], group: tr('Bases de datos'), icon: <span>▥</span>, onItemClick: mkDb(true) },
+      { key: 'new-page', title: tr('Página'), subtext: tr('Crea una subpágina aquí'), aliases: ['page', 'pagina', 'subpagina', 'subpágina'], group: tr('Bases de datos'), icon: <span>📄</span>, onItemClick: async () => {
         try {
           const np = await createPage({ parentId: pageId, title: '' });
           await refreshTree();
           editor.insertInlineContent([{ type: 'pageMention', props: { pageId: np.id } }, ' ']);
-        } catch { showToast('No se pudo crear la subpágina.'); }
+        } catch { showToast(tr('No se pudo crear la subpágina.')); }
       } },
-      { key: 'page-link', title: 'Enlace a página', subtext: 'Menciona otra página de la wiki', aliases: ['mention', 'mencion', 'enlace', 'link', 'pagina'], group: 'Bases de datos', icon: <span>↗</span>, onItemClick: () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu('@', { deleteTriggerCharacter: true }) },
+      { key: 'page-link', title: tr('Enlace a página'), subtext: tr('Menciona otra página de la wiki'), aliases: ['mention', 'mencion', 'enlace', 'link', 'pagina'], group: tr('Bases de datos'), icon: <span>↗</span>, onItemClick: () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu('@', { deleteTriggerCharacter: true }) },
     ];
     const at = items.map((i) => i.group).lastIndexOf(basic);
     items.splice(at + 1, 0, ...extra.slice(0, 4));
@@ -206,7 +209,7 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
         <SideMenuController sideMenu={(props) => (
           <SideMenu {...props} dragHandleMenu={(p) => (
             <DragHandleMenu {...p}>
-              <RemoveBlockItem>Eliminar</RemoveBlockItem><DuplicateItem editor={editor} /><TurnIntoItem editor={editor} /><BlockColorsItem>Colores</BlockColorsItem>
+              <RemoveBlockItem>{tr('Eliminar')}</RemoveBlockItem><DuplicateItem editor={editor} /><TurnIntoItem editor={editor} /><BlockColorsItem>{tr('Colores')}</BlockColorsItem>
               <CalloutColorItem editor={editor} />
             </DragHandleMenu>
           )} />

@@ -162,7 +162,11 @@ export interface Row {
 }
 
 export type Role = 'reader' | 'editor' | 'admin';
-export interface Me { email: string; role: Role; canEdit: boolean; isAdmin: boolean; homePageId: string | null; orgName: string /* ORG_NAME, may be '' */; domain: string /* ALLOWED_DOMAIN */ }
+export interface Me { email: string; role: Role; canEdit: boolean; isAdmin: boolean; homePageId: string | null; orgName: string /* ORG_NAME, may be '' */; domain: string /* ALLOWED_DOMAIN */; settings: Settings }
+/** Workspace settings (admins change them). homePageId/archivePageId null = not chosen: home is then the first root page, and there is no archive.
+ *  labels: names shown instead of the built-in property keys and states ('Estado', 'Vigente'…); the stored values never change. */
+export interface Settings { homePageId: string | null; archivePageId: string | null; labels: Record<string, string> }
+export const LABEL_KEYS = { props: ['Estado', 'Dueño', 'Revisado'], states: ['Vigente', 'Borrador', 'Por revisar', 'Desactualizada'] } as const;
 export interface Member { email: string; role: 'editor' | 'admin'; fixed: boolean /* from ADMIN_EMAILS */; addedBy: string | null; addedAt: string | null }
 /** Notion-like page access. A page with `access` set decides for itself and its subpages; one without inherits from the
  *  nearest ancestor that has it, else from the workspace default. A person's level is the highest of `everyone`
@@ -184,7 +188,7 @@ export interface Group { id: string; name: string; members: string[]; fixed: str
 // TreeItem/Page gain `restricted?: true` when the page itself is restricted (lock icon in UI); admins only see the flag.
 
 // ───────────────────────────── HTTP API ─────────────────────────────
-// All under /api, JSON, session cookie (Google sign-in, @ALLOWED_DOMAIN). Errors: { error: string, message: string (Spanish) }.
+// All under /api, JSON, session cookie (Google sign-in, @ALLOWED_DOMAIN). Errors: { error: string, message: string (in the user's language) }.
 // Writes (POST/PATCH/DELETE) require: a session whose email is an editor, and an Origin header equal to PUBLIC_URL's origin.
 // Every update sends the version it was based on; if it is stale the server answers
 // 409 { error: 'conflict', message, current: <the current object> } and changes nothing. Never last-write-wins.
@@ -203,6 +207,7 @@ export interface Group { id: string; name: string; members: string[]; fixed: str
 // GET    /api/pages/:id/access          → PageAccess (anyone who can see the page)
 // PUT    /api/pages/:id/access          { access: Access | null } → PageAccess (Full access on the page, not locked, or admin;
 //                                        null = inherit again; a non-admin must keep Full access; every change is logged)
+// PUT    /api/settings { homePageId?, archivePageId?, labels? } → Settings (admins)
 // GET    /api/access/default            → Access (workspace default: everyone = view, Editores = edit)
 // PUT    /api/access/default            Access → Access (admins only)
 // GET    /api/groups                    → Group[]
@@ -238,12 +243,12 @@ export interface Group { id: string; name: string; members: string[]; fixed: str
 // POST   /api/rows/:id/move             { afterId: string | null } → { ok: true }     (order within the database)
 // DELETE /api/rows/:id                  → { ok: true }
 // POST   /api/rows/:id/restore          → { ok: true }     (undo DELETE: soft-deleted row comes back; same permissions)
-// GET    /api/files/:id                 → the file bytes (images: only image/* types; Cache-Control private, max-age=3600)
-// POST   /api/files                     raw body, Content-Type image/* , max 10 MB, ?pageId= → { url: 'file:<id>' }
+// GET    /api/files/:id                 → the file bytes (safe images and PDF inline, the rest as a download; Cache-Control private, max-age=3600)
+// POST   /api/files                     raw body of any type, max 25 MB, ?pageId=&name= → { url: 'file:<id>' }
 //
 // Auth routes (server-rendered): GET /auth/login?next=, GET /auth/callback, GET /auth/logout.
 // Everything else that is not /api, /auth or /assets serves the web app's index.html (client-side routing):
-//   /            → home (the page titled "Portada de la wiki" if any, else the first root page)
+//   /            → home (the page chosen as home, else the first root page)
 //   /p/:id       → page
 //   /buscar?q=   → search results
 

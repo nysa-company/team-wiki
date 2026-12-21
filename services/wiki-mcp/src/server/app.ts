@@ -9,6 +9,7 @@ import type { Fetch } from '../auth/google.ts';
 import type { Config } from './config.ts';
 import { createMcpServer, WriteGuard, type WikiBackend } from './tools.ts';
 import { redirectHandler } from '../wikiapp/redirect.ts';
+import { tr } from '../i18n.ts';
 
 /** Fixed-window per-IP limiter. shortcut: in-memory, single instance; use a shared store if we ever scale out. */
 export function rateLimiter(max: number, windowMs: number, now: () => number = Date.now): RequestHandler {
@@ -20,7 +21,7 @@ export function rateLimiter(max: number, windowMs: number, now: () => number = D
     let h = hits.get(key);
     if (!h || h.reset < t) hits.set(key, (h = { n: 0, reset: t + windowMs }));
     if (++h.n > max) {
-      res.status(429).json({ error: 'too_many_requests', error_description: 'Demasiadas solicitudes' });
+      res.status(429).json({ error: 'too_many_requests', error_description: tr('Demasiadas solicitudes') });
       return;
     }
     next();

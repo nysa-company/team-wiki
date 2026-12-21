@@ -2,7 +2,7 @@
 
 **MCP** (Model Context Protocol) is an open standard that lets AI apps such as Claude or ChatGPT call tools on another system. The wiki ships an MCP server, `wiki-mcp`, so an agent can search, read and edit your wiki. The agent works **as the person who signed in**: it sees the same pages, can edit the same pages, and its changes are logged under that person's name.
 
-> The tool names and descriptions are in Spanish today (`buscar`, `leer_pagina`…). Agents handle this fine. Names are shown as-is below.
+> Tool and argument names are in Spanish (`buscar`, `leer_pagina`…) and do not change with the language, so existing connections and prompts keep working. Descriptions and answers follow `DEFAULT_LANG` (`en` or `es`). Statuses can be given by the name your wiki shows or by the built-in one.
 
 ## Connect
 

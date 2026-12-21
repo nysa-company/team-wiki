@@ -9,6 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { randomToken, sha256, type Store } from '../db/store.ts';
 import { GoogleIdentityError, GoogleVerifier, buildAuthorizeUrl, exchangeCode, newVerifier, type Fetch } from './google.ts';
+import { LANG, tr } from '../i18n.ts';
 
 export const SCOPES = ['wiki:read', 'wiki:write'] as const;
 export const MAX_CLIENTS = 500;
@@ -32,17 +33,17 @@ export function validateRedirectUri(raw: string): string {
   try {
     u = new URL(raw);
   } catch {
-    throw new InvalidClientMetadataError('redirect_uri invalida');
+    throw new InvalidClientMetadataError(tr('redirect_uri invalida'));
   }
-  if (u.hash || raw.includes('#')) throw new InvalidClientMetadataError('redirect_uri no puede tener fragmento');
-  if (u.username || u.password) throw new InvalidClientMetadataError('redirect_uri no puede tener credenciales');
+  if (u.hash || raw.includes('#')) throw new InvalidClientMetadataError(tr('redirect_uri no puede tener fragmento'));
+  if (u.username || u.password) throw new InvalidClientMetadataError(tr('redirect_uri no puede tener credenciales'));
   const ok = u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname));
-  if (!ok) throw new InvalidClientMetadataError('redirect_uri debe ser https o loopback http');
+  if (!ok) throw new InvalidClientMetadataError(tr('redirect_uri debe ser https o loopback http'));
   return raw;
 }
 
 const page = (title: string, body: string): string =>
-  `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>` +
+  `<!doctype html><html lang="${LANG}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>` +
   `<style>body{font:16px system-ui,sans-serif;max-width:30rem;margin:12vh auto;padding:0 1rem;color:#222}button{font:inherit;padding:.6rem 1.2rem;margin-right:.5rem;cursor:pointer}</style>${body}</html>`;
 
 function secure(res: Response): void {
@@ -89,9 +90,9 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     return {
       getClient: (id) => store.getClient<OAuthClientInformationFull>(id),
       registerClient: (c) => {
-        if (store.countClients() >= MAX_CLIENTS) throw new InvalidClientMetadataError('demasiados clientes registrados');
+        if (store.countClients() >= MAX_CLIENTS) throw new InvalidClientMetadataError(tr('demasiados clientes registrados'));
         const uris = c.redirect_uris.map(String);
-        if (!uris.length || uris.length > 10) throw new InvalidClientMetadataError('redirect_uris invalido');
+        if (!uris.length || uris.length > 10) throw new InvalidClientMetadataError(tr('redirect_uris invalido'));
         uris.forEach(validateRedirectUri);
         // Keep only what we use; drop logo/jwks/client/tos/policy URIs and software statements.
         const full = {
@@ -99,7 +100,7 @@ export class WikiOAuthProvider implements OAuthServerProvider {
           token_endpoint_auth_method: c.token_endpoint_auth_method === 'client_secret_post' ? 'client_secret_post' : 'none',
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
-          client_name: String(c.client_name ?? 'Cliente MCP').replace(/[\u0000-\u001f]/g, '').slice(0, 80) || 'Cliente MCP',
+          client_name: String(c.client_name ?? tr('Cliente MCP')).replace(/[\u0000-\u001f]/g, '').slice(0, 80) || tr('Cliente MCP'),
           scope: SCOPES.join(' '),
           client_id: (c as any).client_id as string,
           client_id_issued_at: (c as any).client_id_issued_at as number,
@@ -114,8 +115,8 @@ export class WikiOAuthProvider implements OAuthServerProvider {
 
   // ---- /authorize -> consent page
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
-    if (params.resource && params.resource.href !== this.resource) throw new InvalidTargetError('resource no coincide con este servidor');
-    if (params.scopes?.some((s) => !(SCOPES as readonly string[]).includes(s))) throw new InvalidScopeError('scope no soportado');
+    if (params.resource && params.resource.href !== this.resource) throw new InvalidTargetError(tr('resource no coincide con este servidor'));
+    if (params.scopes?.some((s) => !(SCOPES as readonly string[]).includes(s))) throw new InvalidScopeError(tr('scope no soportado'));
     // Always grant read+write: real clients request only the scope in the 401 challenge (wiki:read), and every
     // member may edit. shortcut: no read-only connectors; honour params.scopes when one is needed.
     const scopes = [...SCOPES];
@@ -130,12 +131,12 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     const secureCookie = this.cfg.baseUrl.startsWith('https:') ? '; Secure' : '';
     res.append('Set-Cookie', `kwm_consent=${id}; HttpOnly; SameSite=Strict; Path=/consent; Max-Age=600${secureCookie}`);
     res.type('html').send(
-      page(`Conectar a la ${this.cfg.wikiName}`,
-        `<h1>Conectar ${esc(client.client_name ?? 'Cliente MCP')} a la ${esc(this.cfg.wikiName)}</h1>` +
-        `<p>Esta aplicación podrá ${scopes.includes('wiki:write') ? 'leer y editar' : 'leer'} la ${esc(this.cfg.wikiName)} con tu cuenta @${esc(this.cfg.allowedDomain)}. Cada cambio queda registrado a tu nombre.</p>` +
-        `<p>Después de iniciar sesión volverás a <b>${esc(new URL(params.redirectUri).host)}</b>. Si no reconoces ese sitio, cancela.</p>` +
+      page(tr('Conectar a la {0}', this.cfg.wikiName),
+        `<h1>${esc(tr('Conectar {0} a la {1}', client.client_name ?? tr('Cliente MCP'), this.cfg.wikiName))}</h1>` +
+        `<p>${esc(tr('Esta aplicación podrá leer y editar la {0} con tu cuenta @{1}. Cada cambio queda registrado a tu nombre.', this.cfg.wikiName, this.cfg.allowedDomain))}</p>` +
+        `<p>${tr('Después de iniciar sesión volverás a {0}. Si no reconoces ese sitio, cancela.', `<b>${esc(new URL(params.redirectUri).host)}</b>`)}</p>` +
         `<form method="post" action="/consent"><input type="hidden" name="pending" value="${esc(id)}">` +
-        `<button name="decision" value="allow">Continuar con Google</button><button name="decision" value="deny">Cancelar</button></form>`),
+        `<button name="decision" value="allow">${tr('Continuar con Google')}</button><button name="decision" value="deny">${tr('Cancelar')}</button></form>`),
     );
   }
 
@@ -143,13 +144,13 @@ export class WikiOAuthProvider implements OAuthServerProvider {
   router(): express.Router {
     const r = express.Router();
     r.post('/consent', express.urlencoded({ extended: false, limit: '10kb' }), (req, res) => this.consent(req, res));
-    r.get('/google/callback', (req, res) => this.callback(req, res).catch(() => this.fail(res, 500, 'Error interno.')));
+    r.get('/google/callback', (req, res) => this.callback(req, res).catch(() => this.fail(res, 500, tr('Error interno.'))));
     return r;
   }
 
   private fail(res: Response, status: number, msg: string): void {
     secure(res);
-    res.status(status).type('html').send(page('Error', `<h1>No se pudo conectar</h1><p>${esc(msg)}</p>`));
+    res.status(status).type('html').send(page('Error', `<h1>${tr('No se pudo conectar')}</h1><p>${esc(msg)}</p>`));
   }
 
   private redirectToClient(res: Response, p: { redirectUri: string; clientState: string | null }, q: Record<string, string>): void {
@@ -163,7 +164,7 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     const id = String(req.body?.pending ?? '');
     const cookieId = /(?:^|;\s*)kwm_consent=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     const p = id && cookieId === id ? this.store.getPending(id) : undefined;
-    if (!p) return this.fail(res, 400, 'La solicitud expiró. Vuelve a empezar desde tu aplicación.');
+    if (!p) return this.fail(res, 400, tr('La solicitud expiró. Vuelve a empezar desde tu aplicación.'));
     if (req.body?.decision !== 'allow') {
       this.store.deletePending(p.id);
       return this.redirectToClient(res, p, { error: 'access_denied' });
@@ -185,7 +186,7 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     const p = state ? this.store.getPendingByGoogleState(state) : undefined;
     const cookie = /(?:^|;\s*)kwm_login=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     if (!p || !p.cookieHash || !cookie || !sameHash(sha256(cookie), p.cookieHash)) {
-      return this.fail(res, 400, 'La solicitud expiró o no corresponde a este navegador. Vuelve a empezar.');
+      return this.fail(res, 400, tr('La solicitud expiró o no corresponde a este navegador. Vuelve a empezar.'));
     }
     this.store.deletePending(p.id); // single use
     if (req.query.error || typeof req.query.code !== 'string') return this.redirectToClient(res, p, { error: 'access_denied' });
@@ -197,9 +198,9 @@ export class WikiOAuthProvider implements OAuthServerProvider {
       );
       who = await this.google.verify(idToken, { nonce: p.googleNonce! });
     } catch (e) {
-      return this.fail(res, e instanceof GoogleIdentityError ? 403 : 502, `Solo cuentas @${this.cfg.allowedDomain} pueden conectarse.`);
+      return this.fail(res, e instanceof GoogleIdentityError ? 403 : 502, tr('Solo cuentas @{0} pueden conectarse.', this.cfg.allowedDomain));
     }
-    if (!this.isAllowed(who.email)) return this.fail(res, 403, 'Tu cuenta no tiene acceso a la wiki.');
+    if (!this.isAllowed(who.email)) return this.fail(res, 403, tr('Tu cuenta no tiene acceso a la wiki.'));
     const { code } = this.store.createCode({
       clientId: p.clientId, redirectUri: p.redirectUri, codeChallenge: p.codeChallenge, scopes: p.scopes,
       resource: p.resource, sub: who.sub, email: who.email,
@@ -211,10 +212,10 @@ export class WikiOAuthProvider implements OAuthServerProvider {
   // ---- /token
   async challengeForAuthorizationCode(client: OAuthClientInformationFull, code: string): Promise<string> {
     const c = this.store.peekCode(code);
-    if (!c || c.clientId !== client.client_id) throw new InvalidGrantError('codigo invalido');
+    if (!c || c.clientId !== client.client_id) throw new InvalidGrantError(tr('codigo invalido'));
     if (c.used) {
       this.store.revokeFamily(c.family); // replay: kill anything minted from this code
-      throw new InvalidGrantError('codigo ya usado');
+      throw new InvalidGrantError(tr('codigo ya usado'));
     }
     return c.codeChallenge;
   }
@@ -228,14 +229,14 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     const r = this.store.consumeCode(code);
     if (r.status === 'reused') {
       this.store.revokeFamily(r.family); // code replay: kill anything minted from it
-      throw new InvalidGrantError('codigo ya usado');
+      throw new InvalidGrantError(tr('codigo ya usado'));
     }
-    if (r.status !== 'ok') throw new InvalidGrantError('codigo invalido');
+    if (r.status !== 'ok') throw new InvalidGrantError(tr('codigo invalido'));
     const c = r.record;
-    if (c.clientId !== client.client_id) throw new InvalidGrantError('codigo invalido');
-    if (redirectUri !== c.redirectUri) throw new InvalidGrantError('redirect_uri no coincide');
-    if (resource && resource.href !== c.resource) throw new InvalidTargetError('resource no coincide');
-    if (!this.isAllowed(c.email)) throw new InvalidGrantError('cuenta sin acceso');
+    if (c.clientId !== client.client_id) throw new InvalidGrantError(tr('codigo invalido'));
+    if (redirectUri !== c.redirectUri) throw new InvalidGrantError(tr('redirect_uri no coincide'));
+    if (resource && resource.href !== c.resource) throw new InvalidTargetError(tr('resource no coincide'));
+    if (!this.isAllowed(c.email)) throw new InvalidGrantError(tr('cuenta sin acceso'));
     return this.tokens(c, c.family);
   }
 
@@ -243,27 +244,27 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     // Scope/resource mistakes by the rightful client are refused without burning the token; a foreign client still revokes the family below.
     const r = this.store.rotateRefresh(refreshToken, (t) => {
       if (t.clientId !== client.client_id) return;
-      if (scopes?.length && !scopes.every((s) => t.scopes.includes(s))) throw new InvalidScopeError('scope fuera de lo concedido');
-      if (resource && resource.href !== t.resource) throw new InvalidTargetError('resource no coincide');
+      if (scopes?.length && !scopes.every((s) => t.scopes.includes(s))) throw new InvalidScopeError(tr('scope fuera de lo concedido'));
+      if (resource && resource.href !== t.resource) throw new InvalidTargetError(tr('resource no coincide'));
     });
-    if (r.status !== 'ok') throw new InvalidGrantError('refresh token invalido');
+    if (r.status !== 'ok') throw new InvalidGrantError(tr('refresh token invalido'));
     const t = r.record;
     if (t.clientId !== client.client_id) {
       this.store.revokeFamily(t.family);
-      throw new InvalidGrantError('refresh token invalido');
+      throw new InvalidGrantError(tr('refresh token invalido'));
     }
     if (!this.isAllowed(t.email)) {
       this.store.revokeFamily(t.family);
-      throw new InvalidGrantError('cuenta sin acceso');
+      throw new InvalidGrantError(tr('cuenta sin acceso'));
     }
     return this.tokens({ ...t, scopes: scopes?.length ? scopes : t.scopes }, t.family);
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
     const t = this.store.findAccess(token);
-    if (!t || t.expiresAt < this.store.now()) throw new InvalidTokenError('token invalido o vencido');
-    if (t.resource !== this.resource) throw new InvalidTokenError('token no emitido para este recurso');
-    if (!this.isAllowed(t.email)) throw new InvalidTokenError('cuenta sin acceso');
+    if (!t || t.expiresAt < this.store.now()) throw new InvalidTokenError(tr('token invalido o vencido'));
+    if (t.resource !== this.resource) throw new InvalidTokenError(tr('token no emitido para este recurso'));
+    if (!this.isAllowed(t.email)) throw new InvalidTokenError(tr('cuenta sin acceso'));
     return {
       token, clientId: t.clientId, scopes: t.scopes, expiresAt: Math.floor(t.expiresAt / 1000),
       resource: new URL(t.resource), extra: { sub: t.sub, email: t.email },

@@ -1,6 +1,7 @@
 import type { CellValue, Color, Column, ColumnType, Database, DbView, Row, SelectOption } from '../../shared/contract.ts';
 import { computeFormula, formulaText, type FCol, type FVal } from '../../shared/formula.ts';
 import { norm } from './store';
+import { lang, tr } from '../../shared/i18n.ts';
 
 /** What the cells of a database need to know beyond their own value: titles of related rows, names of attached files. */
 export interface DbEnv {
@@ -20,7 +21,7 @@ export const formulaCellText = (db: Database, env: DbEnv, row: Row, c: Column) =
 export const formulaSortValue = (db: Database, env: DbEnv, row: Row, c: Column): FVal => { const r = formulaValue(db, env, row, c); return r.ok ? r.value : null; };
 
 export const TYPE_ICON: Record<ColumnType, string> = { title: 'Aa', text: '≡', number: '#', select: '◉', multiSelect: '☷', date: '▤', checkbox: '☑', url: '↗', person: '☺', email: '@', phone: '✆', files: '📎', relation: '↔', formula: 'ƒ' };
-export const TYPE_LABEL: Record<ColumnType, string> = { title: 'Título', text: 'Texto', number: 'Número', select: 'Selección', multiSelect: 'Selección múltiple', date: 'Fecha', checkbox: 'Casilla', url: 'URL', person: 'Persona', email: 'Correo', phone: 'Teléfono', files: 'Archivos', relation: 'Relación', formula: 'Fórmula' };
+export const TYPE_LABEL: Record<ColumnType, string> = { title: tr('Título'), text: tr('Texto'), number: tr('Número'), select: tr('Selección'), multiSelect: tr('Selección múltiple'), date: tr('Fecha'), checkbox: tr('Casilla'), url: 'URL', person: tr('Persona'), email: tr('Correo'), phone: tr('Teléfono'), files: tr('Archivos'), relation: tr('Relación'), formula: tr('Fórmula') };
 export const NEW_TYPES: ColumnType[] = ['text', 'number', 'select', 'multiSelect', 'date', 'checkbox', 'url', 'person', 'email', 'phone', 'files', 'relation', 'formula'];
 export const OPTION_COLORS: Color[] = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
 export const isStatusCol = (c: Column) => c.type === 'select' && /estado|status/i.test(c.name);
@@ -28,7 +29,7 @@ export const isStatusCol = (c: Column) => c.type === 'select' && /estado|status/
 export const isEmpty = (v: CellValue | undefined) => v === undefined || v === null || v === '' || v === false || (Array.isArray(v) && v.length === 0);
 export const optOf = (c: Column, id: unknown): SelectOption | undefined => c.options?.find((o) => o.id === id);
 export const nextColor = (c: Column): Color => OPTION_COLORS[(c.options?.length ?? 0) % OPTION_COLORS.length];
-export const formatDate = (v: unknown) => { if (typeof v !== 'string' || !v) return ''; const d = new Date(`${v}T12:00:00`); return isNaN(+d) ? v : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '').toLowerCase(); };
+export const formatDate = (v: unknown) => { if (typeof v !== 'string' || !v) return ''; const d = new Date(`${v}T12:00:00`); return isNaN(+d) ? v : lang() !== 'es' ? d.toLocaleDateString(lang(), { day: 'numeric', month: 'short', year: 'numeric' }) : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '').toLowerCase(); };
 
 /** Text used by the filter/sort for a cell (formula/relation/files need the row and the env). */
 export function textOf(c: Column, v: CellValue | undefined, x?: { db: Database; env: DbEnv; row: Row }): string {
@@ -92,7 +93,7 @@ export function convertValue(from: Column, to: ColumnType, v: CellValue | undefi
   if (from.type === 'files' || from.type === 'relation' || from.type === 'formula') return undefined; // ids and computed values are not text
   const pick = from.type === 'select' || from.type === 'multiSelect';
   const ids = Array.isArray(v) ? v : typeof v === 'string' && pick ? [v] : [];
-  const labels = pick ? ids.map((i) => optOf(from, i)?.value ?? '').filter(Boolean) : from.type === 'checkbox' ? (v ? ['Sí'] : []) : v === undefined || v === null ? [] : [String(v)];
+  const labels = pick ? ids.map((i) => optOf(from, i)?.value ?? '').filter(Boolean) : from.type === 'checkbox' ? (v ? [tr('Sí')] : []) : v === undefined || v === null ? [] : [String(v)];
   const text = labels.join(', ');
   switch (to) {
     case 'text': case 'url': case 'person': return text || null;

@@ -7,6 +7,7 @@ import { isIP } from 'node:net';
 import type { Readable } from 'node:stream';
 import type { Actor } from '../server/tools.ts';
 import type { Block } from './markdown.ts';
+import { tr } from '../i18n.ts';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_REDIRECTS = 3;
@@ -53,12 +54,12 @@ export function isPublicIp(ip: string): boolean {
 // ---- URL rules
 export function checkUrl(raw: string | URL): URL {
   let u: URL;
-  try { u = new URL(raw); } catch { throw new Error('La URL no es válida.'); }
-  if (u.protocol !== 'https:') throw new Error('Solo se permiten URLs https.');
-  if (u.username || u.password) throw new Error('La URL no puede llevar usuario ni contraseña.');
-  if (u.port && u.port !== '443') throw new Error('Solo se permite el puerto 443.');
+  try { u = new URL(raw); } catch { throw new Error(tr('La URL no es válida.')); }
+  if (u.protocol !== 'https:') throw new Error(tr('Solo se permiten URLs https.'));
+  if (u.username || u.password) throw new Error(tr('La URL no puede llevar usuario ni contraseña.'));
+  if (u.port && u.port !== '443') throw new Error(tr('Solo se permite el puerto 443.'));
   const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
-  if (!isIP(host) && (!host.includes('.') || /(^|\.)(localhost|internal|local|railway\.internal)$/.test(host))) throw new Error('No se permiten direcciones internas.');
+  if (!isIP(host) && (!host.includes('.') || /(^|\.)(localhost|internal|local|railway\.internal)$/.test(host))) throw new Error(tr('No se permiten direcciones internas.'));
   return u;
 }
 
@@ -81,15 +82,15 @@ export async function safeDownload(rawUrl: string, deps: DownloadDeps = {}): Pro
   const max = deps.maxBytes ?? MAX_FILE_BYTES;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), deps.timeoutMs ?? DOWNLOAD_TIMEOUT_MS);
-  const aborted = new Promise<never>((_, rej) => ctl.signal.addEventListener('abort', () => rej(new Error('La descarga tardó demasiado (15 s).'))));
+  const aborted = new Promise<never>((_, rej) => ctl.signal.addEventListener('abort', () => rej(new Error(tr('La descarga tardó demasiado (15 s).')))));
   aborted.catch(() => {});
 
   const hop = async (u: URL): Promise<{ status: number; location?: string; body: Buffer }> => {
     const host = u.hostname.replace(/^\[|\]$/g, '');
     let ips: string[];
     if (isIP(host)) ips = [host];
-    else try { ips = await resolve(host); } catch { throw new Error('No se pudo resolver el dominio.'); }
-    if (!ips.length || !ips.every(isPublicIp)) throw new Error('El dominio apunta a una dirección no permitida.'); // every IP, so no rebinding mix
+    else try { ips = await resolve(host); } catch { throw new Error(tr('No se pudo resolver el dominio.')); }
+    if (!ips.length || !ips.every(isPublicIp)) throw new Error(tr('El dominio apunta a una dirección no permitida.')); // every IP, so no rebinding mix
     const ip = ips[0]; // connect to this exact IP: the name is not resolved a second time
     return new Promise((res, rej) => {
       const req = request({
@@ -99,14 +100,14 @@ export async function safeDownload(rawUrl: string, deps: DownloadDeps = {}): Pro
         const status = r.statusCode ?? 0;
         const location = Array.isArray(r.headers.location) ? r.headers.location[0] : r.headers.location;
         if (REDIRECTS.has(status)) { r.resume(); res({ status, location, body: Buffer.alloc(0) }); return; }
-        if (status < 200 || status > 299) { r.resume(); rej(new Error(`El servidor respondió HTTP ${status}.`)); return; }
-        if (Number(r.headers['content-length']) > max) { r.destroy(); rej(new Error('El archivo pasa de 25 MB.')); return; }
+        if (status < 200 || status > 299) { r.resume(); rej(new Error(tr('El servidor respondió HTTP {0}.', status))); return; }
+        if (Number(r.headers['content-length']) > max) { r.destroy(); rej(new Error(tr('El archivo pasa de 25 MB.'))); return; }
         const chunks: Buffer[] = []; let n = 0;
-        r.on('data', (c: Buffer) => { n += c.length; if (n > max) { r.destroy(); rej(new Error('El archivo pasa de 25 MB.')); } else chunks.push(c); });
+        r.on('data', (c: Buffer) => { n += c.length; if (n > max) { r.destroy(); rej(new Error(tr('El archivo pasa de 25 MB.'))); } else chunks.push(c); });
         r.on('end', () => res({ status, body: Buffer.concat(chunks) }));
-        r.on('error', () => rej(new Error('Se cortó la descarga.')));
+        r.on('error', () => rej(new Error(tr('Se cortó la descarga.'))));
       });
-      req.on('error', () => rej(new Error('No se pudo descargar el archivo.')));
+      req.on('error', () => rej(new Error(tr('No se pudo descargar el archivo.'))));
       ctl.signal.addEventListener('abort', () => req.destroy());
       req.end();
     });
@@ -118,10 +119,10 @@ export async function safeDownload(rawUrl: string, deps: DownloadDeps = {}): Pro
       for (let i = 0; i <= MAX_REDIRECTS; i++) {
         const r = await hop(u);
         if (!REDIRECTS.has(r.status)) return { bytes: r.body, type: sniffType(r.body), url: u.href };
-        if (!r.location || i === MAX_REDIRECTS) throw new Error('Demasiadas redirecciones.');
+        if (!r.location || i === MAX_REDIRECTS) throw new Error(tr('Demasiadas redirecciones.'));
         u = checkUrl(new URL(r.location, u)); // each hop is re-checked from scratch
       }
-      throw new Error('Demasiadas redirecciones.');
+      throw new Error(tr('Demasiadas redirecciones.'));
     })()]);
   } finally { clearTimeout(timer); }
 }
@@ -172,19 +173,19 @@ export async function importExternalFiles(blocks: Block[], _actor: Actor, deps?:
   const download = deps.download ?? ((u: string) => safeDownload(u));
   const done = new Map<string, { type: string; fileUrl: string; name: string } | string>(); // string = failure reason
   await Promise.all(urls.map(async (u, i) => {
-    if (i >= MAX_IMPORTS_PER_CALL) { done.set(u, `se importan máximo ${MAX_IMPORTS_PER_CALL} archivos externos por escritura`); return; }
+    if (i >= MAX_IMPORTS_PER_CALL) { done.set(u, tr('se importan máximo {0} archivos externos por escritura', MAX_IMPORTS_PER_CALL)); return; }
     try {
       const d = await download(u);
       const name = nameFromUrl(u);
       done.set(u, { type: d.type, name, fileUrl: await deps.upload(d.bytes, d.type, name) });
-    } catch (e) { done.set(u, e instanceof Error ? e.message : 'error desconocido'); }
+    } catch (e) { done.set(u, e instanceof Error ? e.message : tr('error desconocido')); }
   }));
   const warned = new Set<string>();
   for (const b of hits) {
     const p = b.props as { url: string; name?: string };
     const r = done.get(p.url)!;
     if (typeof r === 'string' || (b.type === 'image' && !isImageType(r.type))) {
-      if (!warned.has(p.url)) { warned.add(p.url); deps.warn?.(`no se pudo importar ${new URL(p.url).host}${new URL(p.url).pathname.slice(0, 40)}: ${typeof r === 'string' ? r : 'no es una imagen'}`); }
+      if (!warned.has(p.url)) { warned.add(p.url); deps.warn?.(tr('no se pudo importar {0}{1}: {2}', new URL(p.url).host, new URL(p.url).pathname.slice(0, 40), typeof r === 'string' ? r : tr('no es una imagen'))); }
       continue;
     }
     p.url = r.fileUrl;

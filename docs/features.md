@@ -1,16 +1,16 @@
 # Features
 
-A tour of what the wiki does. The interface is in Spanish today; names below are given in English with the Spanish label where it helps.
+A tour of what the wiki does. The interface comes in English and Spanish.
 
 ## Pages and the sidebar tree
 
-Everything is a page, and pages nest, like in Notion. The sidebar shows the tree; **drag a page** onto another to nest it, or between two pages to reorder. The home page is the one titled "Portada de la wiki", or the first root page if there is none.
+Everything is a page, and pages nest, like in Notion. The sidebar shows the tree; **drag a page** onto another to nest it, or between two pages to reorder. The home page is the one an admin picks (page menu **···** → **Use as home page**), or the first root page if none is picked.
 
 ![Page and sidebar](images/home.png)
 
 ## The editor
 
-Type `/` for the slash menu. Blocks: headings, bulleted/numbered/check lists, toggles (toggle lists and toggle headings), quotes, dividers, tables, code blocks, callouts ("Recuadro": emoji + color), images, files, columns (2 to 4, side by side), databases, and sub-pages. Type `@` or `[[` to mention another page; the mention shows the page's live icon and title.
+Type `/` for the slash menu. Blocks: headings, bulleted/numbered/check lists, toggles (toggle lists and toggle headings), quotes, dividers, tables, code blocks, callouts (emoji + color), images, files, columns (2 to 4, side by side), databases, and sub-pages. Type `@` or `[[` to mention another page; the mention shows the page's live icon and title.
 
 ![Slash menu](images/slash-menu.png)
 
@@ -32,7 +32,7 @@ Property types: title, text, select, multi-select, date, checkbox, number, URL, 
 
 ## Search
 
-Search ignores case and accents, handles singular/plural, tolerates typos in page titles, and also looks inside page properties and database rows. **ñ is not n** (`año` ≠ `ano`). Ranking: exact title, title starts with, whole word, contains. Pages under an "archive" folder (a root folder whose name starts with `99`) rank last.
+Search ignores case and accents, handles singular/plural, tolerates typos in page titles, and also looks inside page properties and database rows. **ñ is not n** (`año` ≠ `ano`). Ranking: exact title, title starts with, whole word, contains. An admin can pick an **archive** page (page menu **···** → **Use as archive**); it and everything under it rank last.
 
 ![Search](images/search.png)
 
@@ -56,6 +56,16 @@ Access can be given to **everyone** (everyone with an account in your domain), t
 Admins manage groups (the **Editors** group always exists), members and the workspace default access in settings. The people allowed in are everyone with an account in `ALLOWED_DOMAIN`; there are no guests yet.
 
 ![Groups settings](images/settings-groups.png)
+
+## Page properties and names
+
+Pages can have a **Status** (Current, Draft, Needs review, Outdated), an **Owner** and a **Reviewed** date. Admins can rename any of them, statuses included, in **Settings → Names**. Only the shown name changes; the stored values stay the same, so nothing breaks if you rename again.
+
+![Names settings](images/settings-names.png)
+
+## Languages
+
+English and Spanish. Each person picks theirs at the bottom of the sidebar; until they do, they see `DEFAULT_LANG`. Page content is never translated.
 
 ## History and restore
 

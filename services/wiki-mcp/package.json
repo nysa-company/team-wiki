@@ -10,8 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test 'test/unit/**/*.test.ts'",
-    "test:e2e": "node --test --test-concurrency=1 'test/e2e/**/*.test.ts'",
+    "test": "DEFAULT_LANG=es node --test 'test/unit/**/*.test.ts'",
+    "test:e2e": "DEFAULT_LANG=es node --test --test-concurrency=1 'test/e2e/**/*.test.ts'",
     "start": "node src/server/main.ts"
   },
   "dependencies": {

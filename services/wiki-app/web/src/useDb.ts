@@ -3,6 +3,7 @@ import type { Block, CellValue, Column, ColumnType, Database, DbView, Row, Selec
 import { ApiError, createRow, deleteRow, getDatabase, moveRow, patchDatabase, patchRow } from './api';
 import { convertValue, nextColor } from './dbutil';
 import { CONFLICT_TEXT, Saver, hideToast, norm, retryOnExpired, showToast, uid } from './store';
+import { tr } from '../../shared/i18n.ts';
 
 export type DbPatch = { title?: string; columns?: Column[]; views?: DbView[] };
 
@@ -19,7 +20,7 @@ export function useDb(id: string) {
   const set = useCallback((f: (d: Database) => Database) => { setDb((d) => { if (!d) return d; const n = f(d); ref.current = n; return n; }); }, []);
 
   const reload = useCallback(() => setEpoch((e) => e + 1), []);
-  const onConflict = useCallback(() => { showToast(CONFLICT_TEXT, { label: 'Recargar', run: hideToast }); reload(); }, [reload]);
+  const onConflict = useCallback(() => { showToast(CONFLICT_TEXT, { label: tr('Recargar'), run: hideToast }); reload(); }, [reload]);
 
   useEffect(() => {
     let live = true;
@@ -99,7 +100,7 @@ export function useDb(id: string) {
     await retryOnExpired(() => deleteRow(rowId));
     if (!row) return;
     // no trash for rows: offer to put it back (same cells, icon and body, same place; it gets a new id)
-    showToast('Fila eliminada', { label: 'Deshacer', ms: 10000, run: () => {
+    showToast(tr('Fila eliminada'), { label: tr('Deshacer'), ms: 10000, run: () => {
       hideToast();
       const make = (afterId?: string | null) => retryOnExpired(() => createRow(id, { cells: row.cells, afterId }));
       void (i > 0 ? make(cur.rows[i - 1].id).catch(() => make()) : make(null)).then(async (n) => {
@@ -144,7 +145,7 @@ export function useDb(id: string) {
   const removeColumn = useCallback((col: Column) => {
     const cur = ref.current!; const at = cur.columns.findIndex((c) => c.id === col.id); if (at < 1) return;
     updateDb({ columns: cur.columns.filter((c) => c.id !== col.id), views: cur.views.map((v) => ({ ...v, sort: v.sort?.filter((s) => s.columnId !== col.id), filter: v.filter?.filter((f) => f.columnId !== col.id), hidden: v.hidden?.filter((h) => h !== col.id), groupBy: v.groupBy === col.id ? undefined : v.groupBy })) });
-    showToast(`Propiedad «${col.name}» eliminada`, { label: 'Deshacer', ms: 10000, run: () => {
+    showToast(tr('Propiedad «{0}» eliminada', col.name), { label: tr('Deshacer'), ms: 10000, run: () => {
       hideToast();
       const now = ref.current!; if (now.columns.some((c) => c.id === col.id)) return;
       const columns = [...now.columns]; columns.splice(Math.min(at, columns.length), 0, cur.columns[at]);

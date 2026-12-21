@@ -1,4 +1,4 @@
-import type { Access, Group, Database, DatabaseSummary, Member, Page, PageAccess, Row, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
+import type { Access, Group, Database, DatabaseSummary, Member, Page, PageAccess, Row, Settings, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -35,7 +35,8 @@ export async function api<T>(method: string, url: string, body?: unknown, opts: 
   return data as T;
 }
 
-export const getMe = () => api<{ email: string; role?: 'reader' | 'editor' | 'admin'; canEdit: boolean; isAdmin?: boolean; homePageId: string | null; orgName: string; domain: string }>('GET', '/api/me');
+export const getMe = () => api<{ email: string; role?: 'reader' | 'editor' | 'admin'; canEdit: boolean; isAdmin?: boolean; homePageId: string | null; orgName: string; domain: string; settings: Settings }>('GET', '/api/me');
+export const putSettings = (b: Partial<Settings>) => api<Settings>('PUT', '/api/settings', b);
 export const getTree = () => api<TreeItem[]>('GET', '/api/tree');
 export const getPage = (id: string) => api<Page>('GET', `/api/pages/${id}`);
 export const createPage = (b: { parentId: string | null; title?: string; icon?: string }) => api<Page>('POST', '/api/pages', b);

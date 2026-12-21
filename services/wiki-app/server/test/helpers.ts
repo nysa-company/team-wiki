@@ -42,7 +42,7 @@ export async function setup(over: Partial<Config> = {}, fetchImpl?: typeof fetch
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const config: Config = {
     port: 0, publicUrl: base, origin: base, databaseUrl: DATABASE_URL, googleClientId: 'cid', googleClientSecret: 'secret',
-    allowedDomain: 'example.com', orgName: 'Acme', denyEmails: new Set(['bad@example.com']), sessionKey: 'k'.repeat(40),
+    allowedDomain: 'example.com', orgName: 'Acme', defaultLang: 'es', denyEmails: new Set(['bad@example.com']), sessionKey: 'k'.repeat(40),
     adminEmails: new Set(['admin@example.com']), editorEmails: new Set(['ed@example.com']), editorAll: false, mcpServiceToken: null, authDevLogin: true, webDist, ...over,
   };
   handler = createApp({ config, pool, fetch: fetchImpl });

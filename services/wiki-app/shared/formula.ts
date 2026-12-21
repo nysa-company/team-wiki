@@ -4,6 +4,7 @@
 // Functions: prop("Nombre") if(c, a, b) concat(...) length(x) round(n, d) now() dateBetween(a, b, "days")
 // Values: number | string | boolean | Date | null. Anything wrong throws FormulaError; callers show "Error", never crash.
 import type { CellValue, Column } from './contract.ts';
+import { tr } from './i18n.ts';
 
 export type FVal = number | string | boolean | Date | null;
 export class FormulaError extends Error {}
@@ -19,7 +20,7 @@ type Tok = { t: 'num'; v: number } | { t: 'str'; v: string } | { t: 'id'; v: str
 const OPS = ['==', '!=', '<=', '>=', '&&', '||', '+', '-', '*', '/', '<', '>', '!', '(', ')', ','];
 
 function tokenize(src: string): Tok[] {
-  if (src.length > MAX_SRC) fail('La fórmula es demasiado larga');
+  if (src.length > MAX_SRC) fail(tr('La fórmula es demasiado larga'));
   const out: Tok[] = [];
   let i = 0;
   while (i < src.length) {
@@ -32,7 +33,7 @@ function tokenize(src: string): Tok[] {
     if (c === '"' || c === "'") {
       let s = ''; i++;
       for (;;) {
-        if (i >= src.length) fail('Texto sin cerrar');
+        if (i >= src.length) fail(tr('Texto sin cerrar'));
         const d = src[i++];
         if (d === c) break;
         if (d === '\\') { const e = src[i++]; s += e === 'n' ? '\n' : e === 't' ? '\t' : (e ?? ''); } else s += d;
@@ -41,7 +42,7 @@ function tokenize(src: string): Tok[] {
     }
     if (/[A-Za-z_]/.test(c)) { const m = /^[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i))!; out.push({ t: 'id', v: m[0] }); i += m[0].length; continue; }
     const op = OPS.find((o) => src.startsWith(o, i));
-    if (!op) fail(`Carácter no permitido: ${c}`);
+    if (!op) fail(tr('Carácter no permitido: {0}', c));
     out.push({ t: 'op', v: op! }); i += op!.length;
   }
   out.push({ t: 'end' });
@@ -60,7 +61,7 @@ export function parseFormula(src: string): Node {
   let p = 0, depth = 0;
   const peek = () => toks[p];
   const isOp = (v: string) => { const t = peek(); return t.t === 'op' && t.v === v; };
-  const deeper = <T>(f: () => T): T => { if (++depth > MAX_DEPTH) fail('La fórmula está demasiado anidada'); try { return f(); } finally { depth--; } };
+  const deeper = <T>(f: () => T): T => { if (++depth > MAX_DEPTH) fail(tr('La fórmula está demasiado anidada')); try { return f(); } finally { depth--; } };
   const levels: string[][] = [['||'], ['&&'], ['==', '!='], ['<', '<=', '>', '>='], ['+', '-'], ['*', '/']];
   const binary = (lv: number): Node => {
     if (lv === levels.length) return unary();
@@ -80,10 +81,10 @@ export function parseFormula(src: string): Node {
   const primary = (): Node => {
     const t = toks[p++];
     if (t.t === 'num' || t.t === 'str') return { k: 'lit', v: t.v };
-    if (t.t === 'op' && t.v === '(') { const e = deeper(() => binary(0)); if (!isOp(')')) fail('Falta )'); p++; return e; }
+    if (t.t === 'op' && t.v === '(') { const e = deeper(() => binary(0)); if (!isOp(')')) fail(tr('Falta )')); p++; return e; }
     if (t.t === 'id') {
       if (t.v === 'true' || t.v === 'false') return { k: 'lit', v: t.v === 'true' };
-      if (!isOp('(')) return fail(`«${t.v}» no se entiende (¿falta prop("…")?)`);
+      if (!isOp('(')) return fail(tr('«{0}» no se entiende (¿falta prop("…")?)', t.v));
       p++;
       const args: Node[] = [];
       if (isOp(')')) p++;
@@ -91,14 +92,14 @@ export function parseFormula(src: string): Node {
         args.push(deeper(() => binary(0)));
         if (isOp(',')) { p++; continue; }
         if (isOp(')')) { p++; break; }
-        fail('Falta , o )');
+        fail(tr('Falta , o )'));
       }
       return { k: 'call', name: t.v.toLowerCase(), args };
     }
-    return fail('Fórmula incompleta');
+    return fail(tr('Fórmula incompleta'));
   };
   const root = binary(0);
-  if (peek().t !== 'end') fail('Sobra texto al final de la fórmula');
+  if (peek().t !== 'end') fail(tr('Sobra texto al final de la fórmula'));
   return root;
 }
 
@@ -106,6 +107,7 @@ export function parseFormula(src: string): Node {
 const truthy = (v: FVal): boolean => v !== null && v !== false && v !== 0 && v !== '' && !(typeof v === 'number' && Number.isNaN(v));
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/;
 
+/** Canonical text (also stored in the search index), so always Spanish; the UI translates yes/no when it shows them. */
 export function formulaText(v: FVal): string {
   if (v === null) return '';
   if (v instanceof Date) return Number.isNaN(+v) ? '' : v.toISOString().slice(0, 10);
@@ -119,21 +121,21 @@ const toNum = (v: FVal): number => {
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (v instanceof Date) return +v;
   const n = Number(v.trim());
-  return Number.isFinite(n) ? n : fail(`«${v.slice(0, 30)}» no es un número`);
+  return Number.isFinite(n) ? n : fail(tr('«{0}» no es un número', v.slice(0, 30)));
 };
 const toDate = (v: FVal): Date => {
   if (v instanceof Date) return v;
   if (typeof v === 'string' && DATE_RE.test(v)) { const d = new Date(v.length === 10 ? `${v}T00:00:00Z` : v); if (!Number.isNaN(+d)) return d; }
-  return fail('Se esperaba una fecha');
+  return fail(tr('Se esperaba una fecha'));
 };
-const str = (s: string): string => (s.length > MAX_TEXT ? fail('El texto es demasiado largo') : s);
+const str = (s: string): string => (s.length > MAX_TEXT ? fail(tr('El texto es demasiado largo')) : s);
 /** "Today" in the viewer's calendar, as a UTC instant, so it lines up with date cells ('YYYY-MM-DD' = UTC midnight). */
 export const localNow = (): Date => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000);
 
 export interface EvalEnv { prop: (name: string) => FVal; now?: () => Date }
 
 export function evalNode(n: Node, env: EvalEnv, budget = { steps: 0 }): FVal {
-  if (++budget.steps > MAX_STEPS) fail('La fórmula es demasiado larga');
+  if (++budget.steps > MAX_STEPS) fail(tr('La fórmula es demasiado larga'));
   const ev = (x: Node) => evalNode(x, env, budget);
   switch (n.k) {
     case 'lit': return n.v;
@@ -146,7 +148,7 @@ export function evalNode(n: Node, env: EvalEnv, budget = { steps: 0 }): FVal {
         case '+': return typeof a === 'string' || typeof b === 'string' ? str(formulaText(a) + formulaText(b)) : toNum(a) + toNum(b);
         case '-': return toNum(a) - toNum(b);
         case '*': return toNum(a) * toNum(b);
-        case '/': { const d = toNum(b); return d === 0 ? fail('División entre cero') : toNum(a) / d; }
+        case '/': { const d = toNum(b); return d === 0 ? fail(tr('División entre cero')) : toNum(a) / d; }
         default: {
           let c: number;
           if (a instanceof Date && b instanceof Date) c = +a - +b;
@@ -158,16 +160,16 @@ export function evalNode(n: Node, env: EvalEnv, budget = { steps: 0 }): FVal {
     }
     case 'call': {
       const { name, args } = n;
-      const want = (min: number, max = min) => { if (args.length < min || args.length > max) fail(`${name}() recibe ${min === max ? min : `${min} a ${max}`} argumentos`); };
+      const want = (min: number, max = min) => { if (args.length < min || args.length > max) fail(tr('{0}() recibe {1} argumentos', name, min === max ? min : tr('{0} a {1}', min, max))); };
       switch (name) {
-        case 'prop': { want(1); const k = ev(args[0]); return typeof k === 'string' ? env.prop(k) : fail('prop() necesita el nombre entre comillas'); }
+        case 'prop': { want(1); const k = ev(args[0]); return typeof k === 'string' ? env.prop(k) : fail(tr('prop() necesita el nombre entre comillas')); }
         case 'if': { want(3); return truthy(ev(args[0])) ? ev(args[1]) : ev(args[2]); } // only the chosen branch runs
         case 'concat': return str(args.map((a) => formulaText(ev(a))).join(''));
         case 'length': { want(1); return formulaText(ev(args[0])).length; }
         case 'round': {
           want(1, 2);
           const x = toNum(ev(args[0])); const d = args[1] ? toNum(ev(args[1])) : 0;
-          if (!Number.isInteger(d) || d < 0 || d > 10) fail('round(): los decimales van de 0 a 10');
+          if (!Number.isInteger(d) || d < 0 || d > 10) fail(tr('round(): los decimales van de 0 a 10'));
           const f = 10 ** d; return Math.round((x + Number.EPSILON * Math.sign(x)) * f) / f;
         }
         case 'now': { want(0); return env.now ? env.now() : localNow(); }
@@ -182,9 +184,9 @@ export function evalNode(n: Node, env: EvalEnv, budget = { steps: 0 }): FVal {
             const m = (a.getUTCFullYear() - b.getUTCFullYear()) * 12 + a.getUTCMonth() - b.getUTCMonth() - (a.getUTCDate() < b.getUTCDate() && ms > 0 ? 1 : 0) + (a.getUTCDate() > b.getUTCDate() && ms < 0 ? 1 : 0);
             return u === 'months' ? m : Math.trunc(m / 12);
           }
-          return fail('Unidad no válida: usa "days", "weeks", "hours", "minutes", "months" o "years"');
+          return fail(tr('Unidad no válida: usa "days", "weeks", "hours", "minutes", "months" o "years"'));
         }
-        default: return fail(`Función desconocida: ${name}`);
+        default: return fail(tr('Función desconocida: {0}', name));
       }
     }
   }
@@ -195,7 +197,7 @@ export type FormulaResult = { ok: true; value: FVal } | { ok: false; error: stri
 /** Never throws. */
 export function runFormula(src: string, env: EvalEnv): FormulaResult {
   try { return { ok: true, value: evalNode(parseFormula(src), env) }; } catch (e) {
-    return { ok: false, error: e instanceof FormulaError ? e.message : 'Error en la fórmula' };
+    return { ok: false, error: e instanceof FormulaError ? e.message : tr('Error en la fórmula') };
   }
 }
 
@@ -224,7 +226,7 @@ function propValue(col: FCol, ctx: RowCtx, seen: Set<string>): FVal {
     case 'relation': return ctx.relTitles ? ctx.relTitles(col, ids).join(', ') : '';
     case 'files': return ids.length;
     case 'formula': {
-      if (seen.has(col.id)) return fail('Referencia circular');
+      if (seen.has(col.id)) return fail(tr('Referencia circular'));
       const r = formulaOfCell(col, ctx, new Set(seen).add(col.id));
       return r.ok ? r.value : fail(r.error);
     }
@@ -237,7 +239,7 @@ function formulaOfCell(col: FCol, ctx: RowCtx, seen: Set<string>): FormulaResult
     now: ctx.now,
     prop: (name) => {
       const c = ctx.columns.find((x) => x.name === name);
-      return c ? propValue(c, ctx, seen) : fail(`No existe la propiedad «${name.slice(0, 40)}»`);
+      return c ? propValue(c, ctx, seen) : fail(tr('No existe la propiedad «{0}»', name.slice(0, 40)));
     },
   });
 }

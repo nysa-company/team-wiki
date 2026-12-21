@@ -17,6 +17,7 @@ A self-hosted, Notion-like team wiki: nested pages, a block editor, databases, p
 - Page history and trash, with restore
 - Concurrent edits merge block by block
 - Works on a phone
+- English and Spanish: each person picks their language
 - MCP server: 18 tools, Google sign-in per person, every agent write is logged and can be reverted
 
 Tour with screenshots: [features.md](docs/features.md).
@@ -52,7 +53,7 @@ PUBLIC_URL=http://localhost:3100 DATABASE_URL=postgres://postgres:dev@localhost:
 
 ## Status
 
-Early. The UI and the MCP tool names/descriptions are **in Spanish today**; translation is not done. Sign-in is Google only and limited to one email domain (`ALLOWED_DOMAIN`); there are no guests or public links yet.
+Early. The interface comes in English and Spanish ([add a language](CONTRIBUTING.md#add-a-language)). The MCP tool **names** are in Spanish (`buscar`, `leer_pagina`…) so existing connections keep working; their descriptions and answers follow `DEFAULT_LANG`. Sign-in is Google only and limited to one email domain (`ALLOWED_DOMAIN`); there are no guests or public links yet.
 
 ## License
 

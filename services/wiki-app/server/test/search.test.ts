@@ -24,6 +24,7 @@ describe('search quality', () => {
 
   test('exact title > starts with > body only; archived title match below live title matches; plural both ways', async () => {
     const arch = await mk('99. Archivo');
+    await t.call('PUT', '/api/settings', { cookie: adm, body: { archivePageId: arch.id } });
     const live = await mk('Equipo');
     const a = await mk('Zeta proceso viejo', arch.id);
     const b = await mk('Notas', live.id); await setBody(b, 'aquí se explica cada proceso de compras');

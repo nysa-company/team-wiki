@@ -184,7 +184,7 @@ test('page tools: each call is one audited write; validation, read-only token an
     assert.equal((await call('subir_archivo', { docId: 'doc-1', nombre: 'a.png', base64: 'AAAA' })).isError, false);
     assert.deepEqual(h.store.listAudit({ limit: 10 }).map((r) => r.tool).sort(), ['editar_propiedades', 'mover_pagina', 'papelera', 'restaurar_pagina', 'subir_archivo']);
     // invalid input is rejected before any write slot or audit row
-    for (const [n, a] of [['editar_propiedades', { docId: 'doc-1', estado: 'Otro' }], ['editar_propiedades', { docId: 'doc-1', revisado: '2026-13-40' }], ['editar_propiedades', { docId: 'doc-1', revisado: '20/12/2026' }],
+    for (const [n, a] of [['editar_propiedades', { docId: 'doc-1', revisado: '2026-13-40' }], ['editar_propiedades', { docId: 'doc-1', revisado: '20/12/2026' }],
       ['subir_archivo', { docId: 'doc-1', nombre: 'a' }], ['subir_archivo', { docId: 'doc-1', nombre: 'a', url: 'https://x.example/a', base64: 'AAAA' }]] as const) {
       const r = await call(n, a);
       assert.ok(r.isError, `${n} ${JSON.stringify(a)}`);

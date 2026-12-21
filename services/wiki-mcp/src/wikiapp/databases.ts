@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, WriteDone } from '../server/tools.ts';
 import type { Block } from './markdown.ts';
+import { tr } from '../i18n.ts';
 
 export type Req = <T>(actor: Actor, method: string, path: string, body?: unknown) => Promise<T>;
 
@@ -55,27 +56,27 @@ export interface DatabaseBackend {
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
-const list = (xs: string[]) => xs.map((x) => `"${x}"`).join(', ') || '(ninguna)';
+const list = (xs: string[]) => xs.map((x) => `"${x}"`).join(', ') || tr('(ninguna)');
 const mkId = (p: string) => `${p}_${randomUUID().slice(0, 8)}`;
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
 
 function findCol(db: { columns: Col[] }, name: string): Col {
   const hits = db.columns.filter((c) => norm(c.name) === norm(name));
-  if (hits.length > 1) throw new Error(`Hay varias columnas llamadas "${name}".`);
-  if (!hits[0]) throw new Error(`No existe la columna "${name}". Columnas: ${list(db.columns.map((c) => c.name))}.`);
+  if (hits.length > 1) throw new Error(tr('Hay varias columnas llamadas "{0}".', name));
+  if (!hits[0]) throw new Error(tr('No existe la columna "{0}". Columnas: {1}.', name, list(db.columns.map((c) => c.name))));
   return hits[0];
 }
 
 export function mkColumn(c: ColumnIn): Col {
   const type = COLUMN_TYPES[c.tipo];
-  if (!type) throw new Error(`Tipo de columna desconocido: "${c.tipo}". Tipos: ${list(Object.keys(COLUMN_TYPES))}.`);
+  if (!type) throw new Error(tr('Tipo de columna desconocido: "{0}". Tipos: {1}.', c.tipo, list(Object.keys(COLUMN_TYPES))));
   const col: Col = { id: mkId('c'), name: c.nombre.trim(), type };
-  if (!col.name) throw new Error('Toda columna necesita nombre.');
-  if (c.opciones?.length && type !== 'select' && type !== 'multiSelect') throw new Error(`"${c.nombre}": solo las columnas de selección llevan opciones.`);
-  if (type === 'relation') { if (!c.base) throw new Error(`"${c.nombre}": una columna de relación necesita "base" (id de la base a la que apunta).`); col.relationDb = c.base; }
-  else if (c.base) throw new Error(`"${c.nombre}": solo las columnas de relación llevan "base".`);
-  if (type === 'formula') { if (!c.formula?.trim()) throw new Error(`"${c.nombre}": una columna de fórmula necesita "formula".`); col.formula = c.formula.trim(); }
-  else if (c.formula) throw new Error(`"${c.nombre}": solo las columnas de fórmula llevan "formula".`);
+  if (!col.name) throw new Error(tr('Toda columna necesita nombre.'));
+  if (c.opciones?.length && type !== 'select' && type !== 'multiSelect') throw new Error(tr('"{0}": solo las columnas de selección llevan opciones.', c.nombre));
+  if (type === 'relation') { if (!c.base) throw new Error(tr('"{0}": una columna de relación necesita "base" (id de la base a la que apunta).', c.nombre)); col.relationDb = c.base; }
+  else if (c.base) throw new Error(tr('"{0}": solo las columnas de relación llevan "base".', c.nombre));
+  if (type === 'formula') { if (!c.formula?.trim()) throw new Error(tr('"{0}": una columna de fórmula necesita "formula".', c.nombre)); col.formula = c.formula.trim(); }
+  else if (c.formula) throw new Error(tr('"{0}": solo las columnas de fórmula llevan "formula".', c.nombre));
   if (type === 'select' || type === 'multiSelect') col.options = [...new Set((c.opciones ?? []).map((x) => x.trim()).filter(Boolean))].map((v, i) => ({ id: mkId('o'), value: v, color: COLORS[i % COLORS.length] }));
   return col;
 }
@@ -86,40 +87,40 @@ export function convertCells(cols: Col[], input: Record<string, unknown>, create
   const db = { columns: cols };
   for (const [name, v] of Object.entries(input)) {
     const col = findCol(db, name);
-    const bad = (why: string) => new Error(`Columna "${col.name}" (${col.type}): ${why}.`);
-    if (col.type === 'formula') throw bad('es una fórmula, no se puede escribir');
+    const bad = (why: string) => new Error(tr('Columna "{0}" ({1}): {2}.', col.name, col.type, why));
+    if (col.type === 'formula') throw bad(tr('es una fórmula, no se puede escribir'));
     if (v === null) { out[col.id] = null; continue; }
     switch (col.type) {
       case 'title': case 'text': case 'person':
-        if (typeof v !== 'string') throw bad('se espera texto');
+        if (typeof v !== 'string') throw bad(tr('se espera texto'));
         out[col.id] = v; break;
       case 'url':
-        if (typeof v !== 'string') throw bad('se espera una dirección web');
+        if (typeof v !== 'string') throw bad(tr('se espera una dirección web'));
         out[col.id] = v; break;
       case 'email':
-        if (typeof v !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) throw bad('se espera un correo válido');
+        if (typeof v !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())) throw bad(tr('se espera un correo válido'));
         out[col.id] = v.trim(); break;
       case 'phone':
-        if (typeof v !== 'string' || !/^\+?[\d\s().-]{5,25}$/.test(v.trim())) throw bad('se espera un teléfono (solo números, espacios, + ( ) - .)');
+        if (typeof v !== 'string' || !/^\+?[\d\s().-]{5,25}$/.test(v.trim())) throw bad(tr('se espera un teléfono (solo números, espacios, + ( ) - .)'));
         out[col.id] = v.trim(); break;
       case 'number': {
         const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
-        if (typeof n !== 'number' || !Number.isFinite(n)) throw bad('se espera un número');
+        if (typeof n !== 'number' || !Number.isFinite(n)) throw bad(tr('se espera un número'));
         out[col.id] = n; break;
       }
       case 'date':
-        if (typeof v !== 'string' || !isDate(v)) throw bad('se espera una fecha AAAA-MM-DD');
+        if (typeof v !== 'string' || !isDate(v)) throw bad(tr('se espera una fecha AAAA-MM-DD'));
         out[col.id] = v; break;
       case 'checkbox':
-        if (typeof v !== 'boolean') throw bad('se espera true o false');
+        if (typeof v !== 'boolean') throw bad(tr('se espera true o false'));
         out[col.id] = v; break;
       case 'select': case 'multiSelect': {
         const texts = col.type === 'select' ? [v] : v;
-        if (!Array.isArray(texts) || texts.some((t) => typeof t !== 'string')) throw bad(col.type === 'select' ? 'se espera el texto de una opción' : 'se espera una lista de opciones');
+        if (!Array.isArray(texts) || texts.some((t) => typeof t !== 'string')) throw bad(col.type === 'select' ? tr('se espera el texto de una opción') : tr('se espera una lista de opciones'));
         const ids = (texts as string[]).map((t) => {
           let o = (col.options ?? []).find((x) => norm(x.value) === norm(t));
           if (!o) {
-            if (!createOptions) throw bad(`la opción "${t}" no existe. Opciones: ${list((col.options ?? []).map((x) => x.value))}. Usa crearOpciones: true para crearla`);
+            if (!createOptions) throw bad(tr('la opción "{0}" no existe. Opciones: {1}. Usa crearOpciones: true para crearla', t, list((col.options ?? []).map((x) => x.value))));
             o = { id: mkId('o'), value: t.trim(), color: COLORS[(col.options ?? []).length % COLORS.length] };
             col.options = [...(col.options ?? []), o];
           }
@@ -128,9 +129,9 @@ export function convertCells(cols: Col[], input: Record<string, unknown>, create
         out[col.id] = col.type === 'select' ? ids[0] : [...new Set(ids)]; break;
       }
       case 'files': case 'relation':
-        if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x)) throw bad(col.type === 'files' ? 'se espera una lista de ids de archivo' : 'se espera una lista de ids de fila');
+        if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !x)) throw bad(col.type === 'files' ? tr('se espera una lista de ids de archivo') : tr('se espera una lista de ids de fila'));
         out[col.id] = v as string[]; break;
-      default: throw bad('tipo no soportado');
+      default: throw bad(tr('tipo no soportado'));
     }
   }
   return out;
@@ -143,7 +144,7 @@ export class DatabaseOps implements DatabaseBackend {
   constructor(req: Req) { this.req = req; }
   private get = (actor: Actor, id: string) => this.req<Db>(actor, 'GET', `/api/databases/${encodeURIComponent(id)}`);
   private done(db: { pageId: string; title: string }, summary: string, before?: Snapshot): WriteDone {
-    return { kind: 'done', docId: db.pageId, title: db.title || 'Base sin título', summary, ...(before ? { beforeRef: encodeSnap(before) } : {}) };
+    return { kind: 'done', docId: db.pageId, title: db.title || tr('Base sin título'), summary, ...(before ? { beforeRef: encodeSnap(before) } : {}) };
   }
   async pageOf(id: string, actor: Actor) { return (await this.get(actor, id)).pageId; }
   private async patchDb(actor: Actor, id: string, version: number, body: object) {
@@ -154,24 +155,24 @@ export class DatabaseOps implements DatabaseBackend {
     const { actor } = q;
     // validate everything before the first write
     const titles = q.columns.filter((c) => c.tipo === 'titulo');
-    if (titles.length > 1) throw new Error('Solo una columna puede ser de tipo titulo.');
+    if (titles.length > 1) throw new Error(tr('Solo una columna puede ser de tipo titulo.'));
     const first = titles[0] ?? q.columns[0];
-    if (!first) throw new Error('Indica al menos una columna.');
+    if (!first) throw new Error(tr('Indica al menos una columna.'));
     const cols = [mkColumn({ ...first, tipo: 'titulo' }), ...q.columns.filter((c) => c !== first).map(mkColumn)];
-    if (new Set(cols.map((c) => norm(c.name))).size !== cols.length) throw new Error('Hay columnas con el mismo nombre.');
+    if (new Set(cols.map((c) => norm(c.name))).size !== cols.length) throw new Error(tr('Hay columnas con el mismo nombre.'));
     const rows = (q.rows ?? []).map((r) => convertCells(cols, r, false));
     const page = await this.req<{ id: string; title: string; version: number; readOnly: boolean; content: Block[] }>(actor, 'GET', `/api/pages/${encodeURIComponent(q.docId)}`);
-    if (page.readOnly) throw new Error('Esa página es de solo lectura (o no tienes permiso de edición).');
-    if (q.after && q.after !== 'final' && !(page.content ?? []).some((b) => b.id === q.after)) throw new Error(`No encontré el bloque "${q.after}" en la página; usa un id de ⟦bloque …⟧ o "final".`);
+    if (page.readOnly) throw new Error(tr('Esa página es de solo lectura (o no tienes permiso de edición).'));
+    if (q.after && q.after !== 'final' && !(page.content ?? []).some((b) => b.id === q.after)) throw new Error(tr('No encontré el bloque "{0}" en la página; usa un id de ⟦bloque …⟧ o "final".', q.after));
 
     const created = await this.req<Db>(actor, 'POST', '/api/databases', { pageId: q.docId });
-    const fail = (e: unknown, what: string) => new Error(`La base se creó (id ${created.id}) pero ${what}: ${(e as Error).message}`);
+    const fail = (e: unknown, what: string) => new Error(tr('La base se creó (id {0}) pero {1}: {2}', created.id, what, (e as Error).message));
     let db: Db;
-    try { db = await this.patchDb(actor, created.id, created.version, { title: q.title, columns: cols }); } catch (e) { throw fail(e, 'no se pudieron guardar sus columnas'); }
+    try { db = await this.patchDb(actor, created.id, created.version, { title: q.title, columns: cols }); } catch (e) { throw fail(e, tr('no se pudieron guardar sus columnas')); }
     try {
       let prev: string | undefined;
       for (const cells of rows) prev = (await this.req<{ id: string }>(actor, 'POST', `/api/databases/${db.id}/rows`, { cells, ...(prev ? { afterId: prev } : {}) })).id;
-    } catch (e) { throw fail(e, 'no se pudieron agregar todas las filas'); }
+    } catch (e) { throw fail(e, tr('no se pudieron agregar todas las filas')); }
 
     // insert the block; one retry on a stale page version (someone saved in between)
     const block: Block = { id: randomUUID(), type: 'database', props: { databaseId: db.id }, children: [] };
@@ -180,36 +181,36 @@ export class DatabaseOps implements DatabaseBackend {
       const content = [...(cur.content ?? [])];
       const end = !q.after || q.after === 'final';
       const at = end ? content.length : content.findIndex((b) => b.id === q.after) + 1;
-      if (!end && at === 0) throw fail(new Error('el bloque de referencia ya no existe'), 'no se pudo insertar en la página');
+      if (!end && at === 0) throw fail(new Error(tr('el bloque de referencia ya no existe')), tr('no se pudo insertar en la página'));
       content.splice(at, 0, block);
       try {
         await this.req(actor, 'PATCH', `/api/pages/${encodeURIComponent(q.docId)}`, { version: cur.version, content });
         break;
       } catch (e) {
-        if ((e as { status?: number }).status !== 409 || attempt) throw fail(e, 'no se pudo insertar en la página');
+        if ((e as { status?: number }).status !== 409 || attempt) throw fail(e, tr('no se pudo insertar en la página'));
         cur = await this.req(actor, 'GET', `/api/pages/${encodeURIComponent(q.docId)}`);
       }
       from = cur.version;
     }
     // Undo = restore the page to the version before the block (the database stays orphaned, harmless).
-    return { kind: 'done', docId: q.docId, title: page.title, summary: `base "${q.title}" creada con ${cols.length} columnas y ${rows.length} filas (id ${db.id})`, beforeRef: `app:${from}` };
+    return { kind: 'done', docId: q.docId, title: page.title, summary: tr('base "{0}" creada con {1} columnas y {2} filas (id {3})', q.title, cols.length, rows.length, db.id), beforeRef: `app:${from}` };
   }
 
   async edit({ id, changes: c, actor }: { id: string; changes: Changes; actor: Actor }): Promise<WriteDone> {
     for (let attempt = 0; ; attempt++) {
       const db = await this.get(actor, id);
-      if (db.readOnly) throw new Error('Esa base es de solo lectura (o no tienes permiso de edición).');
+      if (db.readOnly) throw new Error(tr('Esa base es de solo lectura (o no tienes permiso de edición).'));
       const before: Snapshot = { k: 'base', id, title: db.title, columns: clone(db.columns), views: clone(db.views) };
       const cols = clone(db.columns), views = clone(db.views);
       const notes: string[] = [];
       for (const [de, a] of (c.renombrarColumnas ?? []).map((x) => [x.de, x.a] as const)) {
-        if (!a.trim()) throw new Error('El nombre nuevo no puede estar vacío.');
+        if (!a.trim()) throw new Error(tr('El nombre nuevo no puede estar vacío.'));
         findCol({ columns: cols }, de).name = a.trim();
-        notes.push(`columna "${de}" → "${a}"`);
+        notes.push(tr('columna "{0}" → "{1}"', de, a));
       }
       for (const n of c.quitarColumnas ?? []) {
         const col = findCol({ columns: cols }, n);
-        if (col.type === 'title') throw new Error('No se puede quitar la columna de título.');
+        if (col.type === 'title') throw new Error(tr('No se puede quitar la columna de título.'));
         cols.splice(cols.indexOf(col), 1);
         for (const v of views) { // views must not point at a removed column
           if (v.groupBy === col.id) delete v.groupBy;
@@ -217,49 +218,50 @@ export class DatabaseOps implements DatabaseBackend {
           if (Array.isArray(v.sort)) v.sort = (v.sort as { columnId: string }[]).filter((x) => x.columnId !== col.id);
           if (Array.isArray(v.filter)) v.filter = (v.filter as { columnId: string }[]).filter((x) => x.columnId !== col.id);
         }
-        notes.push(`columna "${n}" quitada`);
+        notes.push(tr('columna "{0}" quitada', n));
       }
       for (const o of c.opciones ?? []) {
         const col = findCol({ columns: cols }, o.columna);
-        if (col.type !== 'select' && col.type !== 'multiSelect') throw new Error(`"${o.columna}" no es una columna de selección.`);
+        if (col.type !== 'select' && col.type !== 'multiSelect') throw new Error(tr('"{0}" no es una columna de selección.', o.columna));
         col.options ??= [];
         for (const r of o.renombrar ?? []) {
           const opt = col.options.find((x) => norm(x.value) === norm(r.de));
-          if (!opt) throw new Error(`La opción "${r.de}" no existe en "${o.columna}". Opciones: ${list(col.options.map((x) => x.value))}.`);
+          if (!opt) throw new Error(tr('La opción "{0}" no existe en "{1}". Opciones: {2}.', r.de, o.columna, list(col.options.map((x) => x.value))));
           opt.value = r.a.trim();
         }
         for (const v of o.agregar ?? []) if (!col.options.some((x) => norm(x.value) === norm(v))) col.options.push({ id: mkId('o'), value: v.trim(), color: COLORS[col.options.length % COLORS.length] });
-        notes.push(`opciones de "${o.columna}"`);
+        notes.push(tr('opciones de "{0}"', o.columna));
       }
       for (const n of c.agregarColumnas ?? []) {
-        if (n.tipo === 'titulo') throw new Error('Ya existe la columna de título.');
+        if (n.tipo === 'titulo') throw new Error(tr('Ya existe la columna de título.'));
         cols.push(mkColumn(n));
-        notes.push(`columna "${n.nombre}" agregada`);
+        notes.push(tr('columna "{0}" agregada', n.nombre));
       }
-      if (new Set(cols.map((x) => norm(x.name))).size !== cols.length) throw new Error('Quedarían columnas con el mismo nombre.');
+      if (new Set(cols.map((x) => norm(x.name))).size !== cols.length) throw new Error(tr('Quedarían columnas con el mismo nombre.'));
       if (c.vista) {
         const v = views[0];
         v.type = VIEW_TYPES[c.vista.tipo];
-        if (!v.type) throw new Error(`Vista desconocida: "${c.vista.tipo}". Vistas: ${list(Object.keys(VIEW_TYPES))}.`);
+        if (!v.type) throw new Error(tr('Vista desconocida: "{0}". Vistas: {1}.', c.vista.tipo, list(Object.keys(VIEW_TYPES))));
         // the first view is the one shown: keep its default name in step with its type ("Tabla" that shows a list misleads)
-        const LABEL: Record<string, string> = { table: 'Tabla', board: 'Tablero', gallery: 'Galería', list: 'Lista' };
-        if (!v.name || Object.values(LABEL).includes(v.name)) v.name = LABEL[v.type];
+        const DEFAULTS = ['Tabla', 'Tablero', 'Galería', 'Lista', 'Table', 'Board', 'Gallery', 'List'];
+        const LABEL: Record<string, string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista') };
+        if (!v.name || DEFAULTS.includes(v.name)) v.name = LABEL[v.type];
         if (c.vista.agruparPor) {
           const g = findCol({ columns: cols }, c.vista.agruparPor);
-          if (g.type !== 'select') throw new Error(`Se agrupa por una columna de selección; "${g.name}" no lo es.`);
+          if (g.type !== 'select') throw new Error(tr('Se agrupa por una columna de selección; "{0}" no lo es.', g.name));
           v.groupBy = g.id;
         } else if (c.vista.tipo === 'tablero' && !cols.some((x) => x.id === v.groupBy)) {
           const g = cols.find((x) => x.type === 'select');
-          if (!g) throw new Error('El tablero necesita una columna de selección para agrupar (agruparPor).');
+          if (!g) throw new Error(tr('El tablero necesita una columna de selección para agrupar (agruparPor).'));
           v.groupBy = g.id;
         }
-        notes.push(`vista ${c.vista.tipo}`);
+        notes.push(tr('vista {0}', c.vista.tipo));
       }
-      if (c.titulo !== undefined) notes.push(`título "${c.titulo}"`);
-      if (!notes.length) throw new Error('No indicaste ningún cambio.');
+      if (c.titulo !== undefined) notes.push(tr('título "{0}"', c.titulo));
+      if (!notes.length) throw new Error(tr('No indicaste ningún cambio.'));
       try {
         const done = await this.patchDb(actor, id, db.version, { ...(c.titulo !== undefined ? { title: c.titulo } : {}), columns: cols, views });
-        return this.done(done, `base editada: ${notes.join(', ')}`, before);
+        return this.done(done, tr('base editada: {0}', notes.join(', ')), before);
       } catch (e) {
         if ((e as { status?: number }).status !== 409 || attempt) throw e;
       }
@@ -270,16 +272,16 @@ export class DatabaseOps implements DatabaseBackend {
   private async guarded(actor: Actor, snap: Snapshot, work: () => Promise<void>): Promise<void> {
     try { await work(); } catch (e) {
       const undone = await this.undo(actor, snap).then(() => true, () => false);
-      throw new Error(`${(e as Error).message}${undone ? ' (se deshicieron los cambios parciales)' : ' (algunos cambios parciales no se pudieron deshacer; revisa la base)'}`);
+      throw new Error(`${(e as Error).message}${undone ? tr(' (se deshicieron los cambios parciales)') : tr(' (algunos cambios parciales no se pudieron deshacer; revisa la base)')}`);
     }
   }
 
   async addRows({ id, rows, afterId, createOptions, actor }: { id: string; rows: Record<string, unknown>[]; afterId?: string; createOptions: boolean; actor: Actor }): Promise<WriteDone> {
     const db = await this.get(actor, id);
-    if (db.readOnly) throw new Error('Esa base es de solo lectura (o no tienes permiso de edición).');
+    if (db.readOnly) throw new Error(tr('Esa base es de solo lectura (o no tienes permiso de edición).'));
     const cols = clone(db.columns);
-    const cells = rows.map((r, i) => { try { return convertCells(cols, r, createOptions); } catch (e) { throw new Error(`Fila ${i + 1}: ${(e as Error).message}`); } });
-    if (afterId && !db.rows.some((r) => r.id === afterId)) throw new Error(`No existe la fila "${afterId}" en esta base.`);
+    const cells = rows.map((r, i) => { try { return convertCells(cols, r, createOptions); } catch (e) { throw new Error(tr('Fila {0}: {1}', i + 1, (e as Error).message)); } });
+    if (afterId && !db.rows.some((r) => r.id === afterId)) throw new Error(tr('No existe la fila "{0}" en esta base.', afterId));
     const snap: Snapshot = { k: 'creadas', id, rowIds: [] };
     await this.guarded(actor, snap, async () => {
       if (JSON.stringify(cols) !== JSON.stringify(db.columns)) await this.patchDb(actor, id, db.version, { columns: cols }); // new select options
@@ -290,19 +292,19 @@ export class DatabaseOps implements DatabaseBackend {
         prev = r.id;
       }
     });
-    return this.done(db, `${cells.length} fila${cells.length === 1 ? '' : 's'} agregada${cells.length === 1 ? '' : 's'} a la base`, snap);
+    return this.done(db, tr('{0} fila{1} agregada{2} a la base', cells.length, cells.length === 1 ? '' : 's', cells.length === 1 ? '' : 's'), snap);
   }
 
   async editRows({ id, changes, createOptions, actor }: { id: string; changes: { rowId: string; cells: Record<string, unknown> }[]; createOptions: boolean; actor: Actor }): Promise<WriteDone> {
     const db = await this.get(actor, id);
-    if (db.readOnly) throw new Error('Esa base es de solo lectura (o no tienes permiso de edición).');
-    if (new Set(changes.map((c) => c.rowId)).size !== changes.length) throw new Error('Una fila aparece más de una vez en cambios.');
+    if (db.readOnly) throw new Error(tr('Esa base es de solo lectura (o no tienes permiso de edición).'));
+    if (new Set(changes.map((c) => c.rowId)).size !== changes.length) throw new Error(tr('Una fila aparece más de una vez en cambios.'));
     const cols = clone(db.columns);
     const plan = changes.map((c, i) => {
       const row = db.rows.find((r) => r.id === c.rowId);
-      if (!row) throw new Error(`Cambio ${i + 1}: no existe la fila "${c.rowId}" en esta base.`);
+      if (!row) throw new Error(tr('Cambio {0}: no existe la fila "{1}" en esta base.', i + 1, c.rowId));
       let cells: Record<string, Cell>;
-      try { cells = convertCells(cols, c.cells, createOptions); } catch (e) { throw new Error(`Cambio ${i + 1}: ${(e as Error).message}`); }
+      try { cells = convertCells(cols, c.cells, createOptions); } catch (e) { throw new Error(tr('Cambio {0}: {1}', i + 1, (e as Error).message)); }
       const prior: Record<string, unknown> = {};
       for (const k of Object.keys(cells)) prior[k] = row.cells[k] ?? null; // absent before = empty again on revert
       return { row, cells, prior };
@@ -315,7 +317,7 @@ export class DatabaseOps implements DatabaseBackend {
         snap.rows.push({ id: p.row.id, cells: p.prior });
       }
     });
-    return this.done(db, `${plan.length} fila${plan.length === 1 ? '' : 's'} editada${plan.length === 1 ? '' : 's'}`, snap);
+    return this.done(db, tr('{0} fila{1} editada{2}', plan.length, plan.length === 1 ? '' : 's', plan.length === 1 ? '' : 's'), snap);
   }
 
   /** PATCH a row with its known version; on 409 retry once with the version the app reports. */
@@ -331,14 +333,14 @@ export class DatabaseOps implements DatabaseBackend {
 
   async deleteRows({ id, rowIds, actor }: { id: string; rowIds: string[]; actor: Actor }): Promise<WriteDone> {
     const db = await this.get(actor, id);
-    if (db.readOnly) throw new Error('Esa base es de solo lectura (o no tienes permiso de edición).');
+    if (db.readOnly) throw new Error(tr('Esa base es de solo lectura (o no tienes permiso de edición).'));
     const ids = [...new Set(rowIds)];
-    for (const r of ids) if (!db.rows.some((x) => x.id === r)) throw new Error(`No existe la fila "${r}" en esta base.`);
+    for (const r of ids) if (!db.rows.some((x) => x.id === r)) throw new Error(tr('No existe la fila "{0}" en esta base.', r));
     const snap: Snapshot = { k: 'borradas', id, rowIds: [] };
     await this.guarded(actor, snap, async () => {
       for (const r of ids) { await this.req(actor, 'DELETE', `/api/rows/${encodeURIComponent(r)}`); snap.rowIds.push(r); }
     });
-    return this.done(db, `${ids.length} fila${ids.length === 1 ? '' : 's'} a la papelera (se pueden restaurar con revertir)`, snap);
+    return this.done(db, tr('{0} fila{1} a la papelera (se pueden restaurar con revertir)', ids.length, ids.length === 1 ? '' : 's'), snap);
   }
 
   /** Apply a snapshot's inverse. Tolerates rows that vanished meanwhile. */
@@ -362,8 +364,8 @@ export class DatabaseOps implements DatabaseBackend {
 
   async revert({ snapshot: s, actor, changeId }: { snapshot: Snapshot; actor: Actor; changeId: string }): Promise<WriteDone> {
     const db = await this.get(actor, s.id);
-    if (db.readOnly) throw new Error('Esa base es de solo lectura (o no tienes permiso de edición).');
+    if (db.readOnly) throw new Error(tr('Esa base es de solo lectura (o no tienes permiso de edición).'));
     await this.undo(actor, s);
-    return this.done(db, `cambio ${changeId} revertido`);
+    return this.done(db, tr('cambio {0} revertido', changeId));
   }
 }

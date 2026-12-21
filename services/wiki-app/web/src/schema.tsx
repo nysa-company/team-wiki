@@ -6,9 +6,10 @@ import { EmojiPicker } from './emoji';
 import { navigateTo, usePageInfo } from './store';
 import { PageIcon } from './ui';
 import { DatabaseView } from './Database';
+import { tr } from '../../shared/i18n.ts';
 
 export const NOTION_COLORS = ['default', 'gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const;
-export const COLOR_LABEL: Record<string, string> = { default: 'Predeterminado', gray: 'Gris', brown: 'Café', orange: 'Naranja', yellow: 'Amarillo', green: 'Verde', blue: 'Azul', purple: 'Morado', pink: 'Rosa', red: 'Rojo' };
+export const COLOR_LABEL: Record<string, string> = { default: tr('Predeterminado'), gray: tr('Gris'), brown: tr('Café'), orange: tr('Naranja'), yellow: tr('Amarillo'), green: tr('Verde'), blue: tr('Azul'), purple: tr('Morado'), pink: tr('Rosa'), red: tr('Rojo') };
 
 // Enter inside a callout adds a line (like Notion); Enter on an empty last line leaves the callout.
 const calloutEnter = createExtension({
@@ -37,7 +38,7 @@ const callout = createReactBlockSpec(
       const [open, setOpen] = useState(false);
       return (
         <div className={`n-callout n-cb-${block.props.color}`}>
-          <button ref={btn} type="button" className="n-callout-icon" contentEditable={false} aria-label="Cambiar ícono del recuadro" disabled={!editor.isEditable} onClick={() => setOpen(true)}>{block.props.emoji}</button>
+          <button ref={btn} type="button" className="n-callout-icon" contentEditable={false} aria-label={tr('Cambiar ícono del recuadro')} disabled={!editor.isEditable} onClick={() => setOpen(true)}>{block.props.emoji}</button>
           {open && <EmojiPicker anchor={btn.current} onClose={() => setOpen(false)} onPick={(e) => e && editor.updateBlock(block, { props: { emoji: e } })} />}
           <div className="n-callout-text" ref={contentRef} />
         </div>
@@ -55,11 +56,11 @@ const database = createReactBlockSpec(
 
 export function PageMentionView({ pageId }: { pageId: string }) {
   const info = usePageInfo(pageId);
-  if (!info) return <span className="n-mention n-mention-off" contentEditable={false}><PageIcon icon="" size={16} /><span className="n-mention-t">Página restringida</span></span>;
+  if (!info) return <span className="n-mention n-mention-off" contentEditable={false}><PageIcon icon="" size={16} /><span className="n-mention-t">{tr('Página restringida')}</span></span>;
   return (
     <a className="n-mention" href={`/p/${pageId}`} contentEditable={false} onClick={(e) => { e.preventDefault(); navigateTo(`/p/${pageId}`); }}>
       <PageIcon icon={info.icon} size={16} />
-      <span className="n-mention-t">{info.title || 'Sin título'}</span>
+      <span className="n-mention-t">{info.title || tr('Sin título')}</span>
     </a>
   );
 }
@@ -72,7 +73,7 @@ const pageMention = createReactInlineContentSpec(
 // Without supportedLanguages BlockNote shows no language picker. Ids match what the import and the ``` shortcut already stored (text, js, json, latex).
 const codeBlock = createCodeBlockSpec({
   supportedLanguages: {
-    text: { name: 'Texto' }, js: { name: 'JavaScript', aliases: ['javascript'] }, ts: { name: 'TypeScript', aliases: ['typescript'] }, python: { name: 'Python', aliases: ['py'] },
+    text: { name: tr('Texto') }, js: { name: 'JavaScript', aliases: ['javascript'] }, ts: { name: 'TypeScript', aliases: ['typescript'] }, python: { name: 'Python', aliases: ['py'] },
     sql: { name: 'SQL' }, json: { name: 'JSON' }, html: { name: 'HTML' }, css: { name: 'CSS' }, bash: { name: 'Bash', aliases: ['sh', 'shell'] }, java: { name: 'Java' },
     go: { name: 'Go' }, yaml: { name: 'YAML', aliases: ['yml'] }, markdown: { name: 'Markdown', aliases: ['md'] }, latex: { name: 'LaTeX' },
   },

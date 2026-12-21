@@ -26,7 +26,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!url.pathname.startsWith('/api/')) return real(input, init);
   const m = (init?.method ?? 'GET').toUpperCase(); const p = url.pathname.slice(5).split('/'); const b = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
   await new Promise((r) => setTimeout(r, 30));
-  if (p[0] === 'me') return json({ email: 'mock@example.com', canEdit: true, homePageId: 'home', orgName: 'Acme', domain: 'example.com' });
+  if (p[0] === 'me') return json({ email: 'mock@example.com', canEdit: true, homePageId: 'home', orgName: 'Acme', domain: 'example.com', settings: { homePageId: 'home', archivePageId: null, labels: {} } });
   if (p[0] === 'tree') return json(tree(null));
   if (p[0] === 'search') { const q = norm(url.searchParams.get('q') ?? ''); return json([...pages.values()].filter((x) => !x.trashed && norm(x.title).includes(q)).map((x) => ({ id: x.id, title: x.title, icon: x.icon, path: 'Wiki', snippet: '' }))); }
   if (p[0] === 'pages') {

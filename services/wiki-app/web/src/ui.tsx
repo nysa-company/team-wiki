@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { hideToast, norm, stemWord, useToast } from './store';
+import { tr } from '../../shared/i18n.ts';
 
 /** Floating panel anchored under an element/rect. Closes on outside press and Escape. */
 export function Popover({ anchor, onClose, children, className = '', align = 'left', width }: { anchor: HTMLElement | DOMRect | null; onClose: () => void; children: ReactNode; className?: string; align?: 'left' | 'right'; width?: number }) {
@@ -37,7 +38,7 @@ export function Toast() {
     <div className="n-toast" role="alert">
       <span>{t.text}</span>
       {t.action && <button className="n-toast-btn" onClick={t.action.run}>{t.action.label}</button>}
-      <button className="n-toast-x" aria-label="Cerrar aviso" onClick={hideToast}>×</button>
+      <button className="n-toast-x" aria-label={tr('Cerrar aviso')} onClick={hideToast}>×</button>
     </div>
   );
 }
@@ -49,8 +50,9 @@ export const PageIcon = ({ icon, size = 16 }: { icon: string; size?: number }) =
 export const SearchIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden><circle cx="8" cy="8" r="4.75" /><path d="m11.6 11.6 3.4 3.4" /></svg>;
 export const HomeIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" aria-hidden><path d="M2.75 8.25 9 3l6.25 5.25M4.25 7.5v6.75a.75.75 0 0 0 .75.75h8a.75.75 0 0 0 .75-.75V7.5M7.5 15v-4h3v4" /></svg>;
 export const TrashIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3.5 5h11M7 5V3.5h4V5M5 5l.6 9a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9L12 5M7.5 8v4M10.5 8v4" /></svg>;
+export const GlobeIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden><circle cx="9" cy="9" r="6.4" /><path d="M2.6 9h12.8M9 2.6c2 2 2.7 4 2.7 6.4S11 13.400 9 15.400C7 13.400 6.300 11.400 6.300 9S7 4.600 9 2.600z" /></svg>;
 export const GearIcon = () => <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden><circle cx="9" cy="9" r="2.3" /><path d="M9 2.2l1.2 1.5 1.9-.3.8 1.8 1.8.8-.3 1.9L15.8 9l-1.5 1.2.3 1.9-1.8.8-.8 1.8-1.9-.3L9 15.8l-1.2-1.5-1.9.3-.8-1.8-1.8-.8.3-1.9L2.2 9l1.5-1.2-.3-1.9 1.8-.8.8-1.8 1.9.3z" /></svg>;
-export const LockIcon = ({ title }: { title?: string }) => <svg className="n-lock" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" role="img" aria-label={title ?? 'Página restringida'}><rect x="2.5" y="6" width="9" height="6.5" rx="1.3" /><path d="M4.7 6V4.4a2.3 2.3 0 0 1 4.6 0V6" /></svg>;
+export const LockIcon = ({ title }: { title?: string }) => <svg className="n-lock" width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" role="img" aria-label={title ?? tr('Página restringida')}><rect x="2.5" y="6" width="9" height="6.5" rx="1.3" /><path d="M4.7 6V4.4a2.3 2.3 0 0 1 4.6 0V6" /></svg>;
 
 /** Text with the searched words highlighted (accents/case/plural ignored). */
 export function Marked({ text, q }: { text: string; q: string }) {

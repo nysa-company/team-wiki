@@ -907,7 +907,7 @@ test('nav-a) search ranks the exact title first, finds plurals, words inside a d
   await page.keyboard.press('ControlOrMeta+k');
   const input = page.getByLabel('Buscar en la wiki');
   await input.fill(`procesos ${token}`); // plural query, exact page is singular
-  const rows = page.getByRole('option');
+  const rows = page.locator('button[role=option]'); // not the language picker's options
   await expect(rows.first()).toContainText(`Proceso ${token}`);
   await expect(rows.nth(1)).toContainText(`Procesos de ${token}`);
   await expect(rows.first().locator('mark').first()).toBeVisible();

@@ -1,4 +1,5 @@
 import type { Access, Grant, Level } from '../../shared/contract.ts';
+import { tr } from '../../shared/i18n.ts';
 
 export const LEVELS: Level[] = ['none', 'view', 'edit', 'full'];
 export const rank = (l: Level) => LEVELS.indexOf(l);
@@ -28,10 +29,10 @@ export const levelOf = (chain: (Access | null)[], def: Access, who: Who): Level 
 export function cleanAccess(raw: unknown): Access {
   const a = raw as { everyone?: unknown; grants?: unknown };
   const isLevel = (x: unknown): x is Level => typeof x === 'string' && (LEVELS as string[]).includes(x);
-  if (!a || typeof a !== 'object' || !isLevel(a.everyone) || !Array.isArray(a.grants) || a.grants.length > 200) throw new Error('Acceso inválido');
+  if (!a || typeof a !== 'object' || !isLevel(a.everyone) || !Array.isArray(a.grants) || a.grants.length > 200) throw new Error(tr('Acceso inválido'));
   const by = new Map<string, Grant>();
   for (const g of a.grants as Grant[]) {
-    if (!g || (g.type !== 'user' && g.type !== 'group') || typeof g.id !== 'string' || !g.id.trim() || !isLevel(g.level)) throw new Error('Permiso inválido');
+    if (!g || (g.type !== 'user' && g.type !== 'group') || typeof g.id !== 'string' || !g.id.trim() || !isLevel(g.level)) throw new Error(tr('Permiso inválido'));
     const id = g.type === 'user' ? g.id.trim().toLowerCase() : g.id.trim();
     by.set(`${g.type}:${id}`, { type: g.type, id, level: g.level });
   }

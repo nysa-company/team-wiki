@@ -177,10 +177,18 @@ describe('pages', () => {
     assert.equal((await t.call('POST', `/api/pages/${b.id}/move`, { cookie: ed, body: { parentId: null } })).status, 403);
     assert.equal((await t.call('POST', '/api/databases', { cookie: ed, body: { pageId: b.id } })).status, 403);
   });
-  test('/api/me home page: "Portada de la wiki" wins over first root', async () => {
-    await mk('Portada de la wiki');
-    const home = (await t.call('GET', '/api/me', { cookie: ed })).body.homePageId;
-    assert.equal((await t.call('GET', `/api/pages/${home}`, { cookie: ed })).body.title, 'Portada de la wiki');
+  test('/api/me home page: the chosen page wins over the first root; it falls back when trashed', async () => {
+    const adm = await t.login('admin@example.com');
+    const p = await mk('Bienvenida');
+    const home = async () => (await t.call('GET', '/api/me', { cookie: ed })).body.homePageId;
+    assert.notEqual(await home(), p.id);
+    assert.equal((await t.call('PUT', '/api/settings', { cookie: ed, body: { homePageId: p.id } })).status, 403);
+    assert.equal((await t.call('PUT', '/api/settings', { cookie: adm, body: { homePageId: 'nope' } })).status, 404);
+    assert.equal((await t.call('PUT', '/api/settings', { cookie: adm, body: { homePageId: p.id } })).body.homePageId, p.id);
+    assert.equal(await home(), p.id);
+    assert.equal((await t.call('GET', '/api/me', { cookie: ed })).body.settings.homePageId, null); // ids only for admins
+    await t.call('DELETE', `/api/pages/${p.id}`, { cookie: adm });
+    assert.ok(await home() && await home() !== p.id);
   });
 });
 

@@ -41,7 +41,8 @@ Generate secrets yourself (`openssl rand -hex 32`). Never commit them.
 | `GOOGLE_CLIENT_ID` | yes* | – | Google OAuth client id. |
 | `GOOGLE_CLIENT_SECRET` | yes* | – | Google OAuth client secret. |
 | `ALLOWED_DOMAIN` | yes | – | Only emails `@<domain>` can sign in. |
-| `ORG_NAME` | no | empty | Your organization's name, shown as "Wiki de <name>". Empty shows just "Wiki". |
+| `ORG_NAME` | no | empty | Your organization's name, shown as "<name> Wiki". Empty shows just "Wiki". |
+| `DEFAULT_LANG` | no | `en` | Language until a person picks theirs: `en` or `es`. |
 | `ADMIN_EMAILS` | no | empty | Comma list of permanent admins. They cannot be demoted from the UI. Set at least one. |
 | `EDITOR_EMAILS` | no | empty | Comma list of fixed members of the Editors group. `*` = everyone is an editor. |
 | `DENY_EMAILS` | no | empty | Comma list of blocked emails; takes effect on every request. |
@@ -65,6 +66,7 @@ Generate secrets yourself (`openssl rand -hex 32`). Never commit them.
 | `WIKI_APP_PUBLIC_URL` | yes | – | Public address of the wiki, used in file links and redirects. |
 | `ALLOWED_DOMAIN` | yes | – | Same rule as wiki-app. |
 | `ORG_NAME` | no | empty | Same as wiki-app; shown on the consent page and to agents. |
+| `DEFAULT_LANG` | no | `en` | Language of the consent page, tool descriptions and answers: `en` or `es`. Use the same value as wiki-app. |
 | `ADMIN_EMAILS` | no | empty | Who may call `revertir`. Separate from wiki-app's list. |
 | `DENY_EMAILS` | no | empty | Blocked users. |
 | `WRITES_ENABLED` | no | `false` | Must be `true` for any write tool to work. |

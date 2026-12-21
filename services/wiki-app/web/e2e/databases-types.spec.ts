@@ -123,7 +123,7 @@ test('t-e) relation: pick rows by search, titles shown, link opens the related r
   const row = page.locator('[data-row]').first();
   await row.getByRole('button', { name: 'Editar Responsable' }).click();
   await page.getByLabel('Buscar fila relacionada').fill('luis');
-  await expect(page.getByRole('option')).toHaveCount(1);
+  await expect(page.locator('button[role=option]')).toHaveCount(1);
   await page.getByRole('option', { name: /Luis Pérez/ }).click();
   await page.getByLabel('Buscar fila relacionada').fill('');
   await page.getByRole('option', { name: /Ana Torres/ }).click();

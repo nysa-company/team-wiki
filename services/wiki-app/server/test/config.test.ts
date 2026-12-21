@@ -11,6 +11,8 @@ test('defaults and parsing', () => {
   assert.equal(loadConfig({ ...env, EDITOR_EMAILS: '*' }).editorAll, true);
   assert.deepEqual([c.orgName, loadConfig({ ...env, ORG_NAME: ' Acme ' }).orgName], ['', 'Acme']);
   assert.throws(() => loadConfig({ ...env, ALLOWED_DOMAIN: '' }), /ALLOWED_DOMAIN/);
+  assert.deepEqual([c.defaultLang, loadConfig({ ...env, DEFAULT_LANG: 'es' }).defaultLang], ['en', 'es']);
+  assert.throws(() => loadConfig({ ...env, DEFAULT_LANG: 'xx' }), /DEFAULT_LANG/);
   assert.match(c.webDist, /wiki-app\/web\/dist$/);
 });
 test('admins, extra editors and the service token', () => {

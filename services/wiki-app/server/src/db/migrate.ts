@@ -1,16 +1,19 @@
 import { readFileSync } from 'node:fs';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
+import type { Settings } from '../../../shared/contract.ts';
+import type { Lang } from '../../../shared/i18n.ts';
 import { fold, rowText, searchTextOf } from '../text.ts';
 
 const SQL = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
 /** Idempotent. Safe to run on every start, also from several instances at once (advisory lock). */
-export async function migrate(pool: Pool): Promise<void> {
+export async function migrate(pool: Pool, lang: Lang = 'es'): Promise<void> {
   const c = await pool.connect();
   try {
     await c.query('begin');
     await c.query('select pg_advisory_xact_lock(7340001)');
     await c.query(SQL);
+    await seedSettings(c, lang);
     await c.query('commit');
   } catch (e) {
     await c.query('rollback').catch(() => {});
@@ -28,6 +31,15 @@ export async function migrate(pool: Pool): Promise<void> {
   } catch {
     /* extension not available or no permission: fine */
   }
+}
+
+/** Once. Home and archive used to be found by their title; from now on they are settings. A new wiki gets the editors group in its language. */
+async function seedSettings(c: PoolClient, lang: Lang): Promise<void> {
+  if ((await c.query("select 1 from app_meta where key = 'settings'")).rowCount) return;
+  const one = async (where: string) => (await c.query(`select id from pages where deleted_at is null and ${where} order by (parent_id is null) desc, sort, id limit 1`)).rows[0]?.id ?? null;
+  const settings: Settings = { homePageId: await one("title = 'Portada de la wiki'"), archivePageId: await one("parent_id is null and title ~ '^\\s*99\\y'"), labels: {} };
+  await c.query("insert into app_meta (key, value) values ('settings', $1)", [JSON.stringify(settings)]);
+  if (lang === 'en' && !(await c.query('select 1 from pages limit 1')).rowCount) await c.query("update groups set name = 'Editors' where id = 'editores' and name = 'Editores'");
 }
 
 /** Rows written before db_rows.search_text existed (null) get it now; '' means "no text". Idempotent, batched, safe from several instances. */

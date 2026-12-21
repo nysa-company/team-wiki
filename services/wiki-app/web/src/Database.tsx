@@ -11,6 +11,7 @@ import { Peek } from './Peek';
 import { uid } from './store';
 import { useDb, type DbApi } from './useDb';
 import { Popover } from './ui';
+import { tr } from '../../shared/i18n.ts';
 
 /** Like Notion: title and tabs stay on the ~700px text column, and only the table/board scroller reaches out to the page's
  *  whole width, padded so its content starts where the text starts (CSS reads --db-out-l/--db-out-r). Not on phones. */
@@ -45,7 +46,7 @@ export function DatabaseView({ databaseId }: { databaseId: string }) {
   const openRow = sp.get('row');
   const setOpenRow = (id: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('row', id); else n.delete('row'); return n; }, { replace: true });
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-  if (api.failed) return <div ref={setRoot} className="n-db n-faint">No se pudo cargar la base de datos.</div>;
+  if (api.failed) return <div ref={setRoot} className="n-db n-faint">{tr('No se pudo cargar la base de datos.')}</div>;
   if (!db) return <div ref={setRoot} className="n-db"><div className="n-skel" style={{ height: 80 }} /></div>;
   const readOnly = db.readOnly;
   const view = db.views.find((v) => v.id === viewId) ?? db.views[0];
@@ -57,7 +58,7 @@ export function DatabaseView({ databaseId }: { databaseId: string }) {
 
   return (
     <div ref={setRoot} className="n-db" data-testid="database">
-      {readOnly ? (db.title && <div className="n-db-title n-db-title-ro">{db.title}</div>) : <input className="n-db-title" aria-label="Título de la base de datos" placeholder="Base de datos sin título" value={db.title} onChange={(e) => api.updateDb({ title: e.target.value })} />}
+      {readOnly ? (db.title && <div className="n-db-title n-db-title-ro">{db.title}</div>) : <input className="n-db-title" aria-label={tr('Título de la base de datos')} placeholder={tr('Base de datos sin título')} value={db.title} onChange={(e) => api.updateDb({ title: e.target.value })} />}
       <Tabs db={db} view={view} readOnly={readOnly} api={api} setViewId={setViewId} updateView={updateView} />
       {view.type === 'table' ? <TableView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />
         : view.type === 'board' ? <BoardView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />
@@ -69,7 +70,7 @@ export function DatabaseView({ databaseId }: { databaseId: string }) {
 
 // ───────── tabs + toolbar ─────────
 const VIEW_ICON: Record<DbView['type'], string> = { table: '▦', board: '▥', gallery: '▣', list: '☰' };
-const VIEW_NAME: Record<DbView['type'], string> = { table: 'Tabla', board: 'Tablero', gallery: 'Galería', list: 'Lista' };
+const VIEW_NAME: Record<DbView['type'], string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista') };
 function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database; view: DbView; readOnly: boolean; api: DbApi; setViewId: (id: string) => void; updateView: (p: Partial<DbView>) => void }) {
   const [add, setAdd] = useState(false);
   const [tabMenu, setTabMenu] = useState(false);
@@ -79,7 +80,7 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
   const popBtn = useRef<HTMLButtonElement | null>(null);
   const addView = (type: DbView['type']) => {
     let columns = db.columns; let groupBy = db.columns.find((c) => c.type === 'select')?.id;
-    if (type === 'board' && !groupBy) { const c: Column = { id: uid(), name: 'Estado', type: 'select', options: [] }; columns = [...columns, c]; groupBy = c.id; }
+    if (type === 'board' && !groupBy) { const c: Column = { id: uid(), name: tr('Estado'), type: 'select', options: [] }; columns = [...columns, c]; groupBy = c.id; }
     const v: DbView = { id: uid(), name: VIEW_NAME[type], type, ...(type === 'board' ? { groupBy } : {}) };
     api.updateDb({ columns, views: [...db.views, v] }); setViewId(v.id); setAdd(false);
   };
@@ -93,29 +94,29 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
           <span className="n-faint">{VIEW_ICON[v.type]}</span>{v.name}
         </button>
       ))}
-      {!readOnly && <button ref={addBtn} className="n-iconbtn" aria-label="Agregar vista" onClick={() => setAdd(true)}>＋</button>}
+      {!readOnly && <button ref={addBtn} className="n-iconbtn" aria-label={tr('Agregar vista')} onClick={() => setAdd(true)}>＋</button>}
       <span className="n-db-spacer" />
-      <button className={`n-db-tool${nFilter ? ' on' : ''}`} aria-label={`Filtro${nFilter ? ` (${nFilter})` : ''}`} title="Filtro" onClick={open('filter')}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden><path d="M1.5 3h13l-5 6v4.5l-3-1.5V9z" /></svg></button>
-      <button className={`n-db-tool${nSort ? ' on' : ''}`} aria-label={`Ordenar${nSort ? ` (${nSort})` : ''}`} title="Ordenar" onClick={open('sort')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" /></svg></button>
-      <button className="n-db-tool" aria-label="Propiedades" title="Propiedades" onClick={open('props')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M2 4h12M2 8h12M2 12h12" /><circle cx="10" cy="4" r="1.6" fill="#fff" /><circle cx="5.5" cy="8" r="1.6" fill="#fff" /><circle cx="9" cy="12" r="1.6" fill="#fff" /></svg></button>
+      <button className={`n-db-tool${nFilter ? ' on' : ''}`} aria-label={tr('Filtro{0}', nFilter ? ` (${nFilter})` : '')} title={tr('Filtro')} onClick={open('filter')}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden><path d="M1.5 3h13l-5 6v4.5l-3-1.5V9z" /></svg></button>
+      <button className={`n-db-tool${nSort ? ' on' : ''}`} aria-label={tr('Ordenar{0}', nSort ? ` (${nSort})` : '')} title={tr('Ordenar')} onClick={open('sort')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" /></svg></button>
+      <button className="n-db-tool" aria-label={tr('Propiedades')} title={tr('Propiedades')} onClick={open('props')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M2 4h12M2 8h12M2 12h12" /><circle cx="10" cy="4" r="1.6" fill="#fff" /><circle cx="5.5" cy="8" r="1.6" fill="#fff" /><circle cx="9" cy="12" r="1.6" fill="#fff" /></svg></button>
       {add && <Popover anchor={addBtn.current} onClose={() => setAdd(false)} className="n-menu">
-        <div className="n-menu-h">Nueva vista</div>
+        <div className="n-menu-h">{tr('Nueva vista')}</div>
         {(['table', 'board', 'gallery', 'list'] as const).map((t) => <button key={t} className="n-menu-item" onClick={() => addView(t)}>{VIEW_ICON[t]} {VIEW_NAME[t]}</button>)}
       </Popover>}
       {tabMenu && <Popover anchor={activeTab.current} onClose={() => setTabMenu(false)} className="n-menu" width={220}>
-        <input className="n-input" autoFocus aria-label="Nombre de la vista" value={view.name} onChange={(e) => updateView({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && setTabMenu(false)} />
-        {db.views.length > 1 && <button className="n-menu-item" onClick={() => { api.updateDb({ views: db.views.filter((v) => v.id !== view.id) }); setTabMenu(false); }}>Eliminar vista</button>}
+        <input className="n-input" autoFocus aria-label={tr('Nombre de la vista')} value={view.name} onChange={(e) => updateView({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && setTabMenu(false)} />
+        {db.views.length > 1 && <button className="n-menu-item" onClick={() => { api.updateDb({ views: db.views.filter((v) => v.id !== view.id) }); setTabMenu(false); }}>{tr('Eliminar vista')}</button>}
       </Popover>}
       {pop === 'filter' && <FilterPop db={db} view={view} anchor={popBtn.current} onClose={() => setPop(null)} updateView={updateView} readOnly={readOnly} />}
       {pop === 'sort' && <SortPop db={db} view={view} anchor={popBtn.current} onClose={() => setPop(null)} updateView={updateView} readOnly={readOnly} />}
       {pop === 'props' && <Popover anchor={popBtn.current} onClose={() => setPop(null)} className="n-menu" width={240}>
         {view.type === 'board' && !readOnly && <>
-          <div className="n-menu-h">Agrupar por</div>
-          <select className="n-input" aria-label="Agrupar por" value={view.groupBy ?? ''} onChange={(e) => updateView({ groupBy: e.target.value })}>
+          <div className="n-menu-h">{tr('Agrupar por')}</div>
+          <select className="n-input" aria-label={tr('Agrupar por')} value={view.groupBy ?? ''} onChange={(e) => updateView({ groupBy: e.target.value })}>
             {db.columns.filter((c) => c.type === 'select').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </>}
-        <div className="n-menu-h">Propiedades visibles</div>
+        <div className="n-menu-h">{tr('Propiedades visibles')}</div>
         {db.columns.filter((c) => c.type !== 'title').map((c) => {
           const hidden = view.hidden?.includes(c.id);
           return <label key={c.id} className="n-menu-item"><input type="checkbox" disabled={readOnly} checked={!hidden} onChange={() => updateView({ hidden: hidden ? view.hidden!.filter((h) => h !== c.id) : [...(view.hidden ?? []), c.id] })} /> {TYPE_ICON[c.type]} {c.name}</label>;
@@ -125,31 +126,31 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
   );
 }
 
-const OPS: { v: NonNullable<DbView['filter']>[number]['op']; l: string }[] = [{ v: 'contains', l: 'contiene' }, { v: 'is', l: 'es' }, { v: 'isEmpty', l: 'está vacío' }, { v: 'isNotEmpty', l: 'no está vacío' }];
+const OPS: { v: NonNullable<DbView['filter']>[number]['op']; l: string }[] = [{ v: 'contains', l: tr('contiene') }, { v: 'is', l: tr('es') }, { v: 'isEmpty', l: tr('está vacío') }, { v: 'isNotEmpty', l: tr('no está vacío') }];
 
 function FilterPop({ db, view, anchor, onClose, updateView, readOnly }: { db: Database; view: DbView; anchor: HTMLElement | null; onClose: () => void; updateView: (p: Partial<DbView>) => void; readOnly: boolean }) {
   const rules = view.filter ?? [];
   const set = (i: number, p: Partial<(typeof rules)[number]>) => updateView({ filter: rules.map((r, j) => (j === i ? { ...r, ...p } : r)) });
   return (
     <Popover anchor={anchor} onClose={onClose} className="n-menu n-rules" align="right" width={440}>
-      {rules.length === 0 && <div className="n-empty">Sin filtros</div>}
+      {rules.length === 0 && <div className="n-empty">{tr('Sin filtros')}</div>}
       {rules.map((r, i) => {
         const col = db.columns.find((c) => c.id === r.columnId);
         const needsVal = r.op === 'contains' || r.op === 'is';
         return (
           <div className="n-rule" key={i}>
-            <select aria-label="Columna" value={r.columnId} disabled={readOnly} onChange={(e) => { const nc = db.columns.find((c) => c.id === e.target.value); set(i, { columnId: e.target.value, value: '', ...(nc?.type === 'checkbox' && r.op === 'contains' ? { op: 'is' as const } : {}) }); }}>{db.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-            <select aria-label="Condición" value={r.op} disabled={readOnly} onChange={(e) => set(i, { op: e.target.value as typeof r.op })}>{OPS.filter((o) => col?.type !== 'checkbox' || o.v !== 'contains').map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select>
+            <select aria-label={tr('Columna')} value={r.columnId} disabled={readOnly} onChange={(e) => { const nc = db.columns.find((c) => c.id === e.target.value); set(i, { columnId: e.target.value, value: '', ...(nc?.type === 'checkbox' && r.op === 'contains' ? { op: 'is' as const } : {}) }); }}>{db.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+            <select aria-label={tr('Condición')} value={r.op} disabled={readOnly} onChange={(e) => set(i, { op: e.target.value as typeof r.op })}>{OPS.filter((o) => col?.type !== 'checkbox' || o.v !== 'contains').map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}</select>
             {needsVal && (col && (col.type === 'select' || col.type === 'multiSelect') && r.op === 'is'
-              ? <select aria-label="Valor" value={r.value ?? ''} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })}><option value="">—</option>{col.options?.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>
+              ? <select aria-label={tr('Valor')} value={r.value ?? ''} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })}><option value="">—</option>{col.options?.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>
               : col?.type === 'checkbox'
-                ? <select aria-label="Valor" value={r.value === 'false' ? 'false' : 'true'} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })}><option value="true">Marcada</option><option value="false">Sin marcar</option></select>
-                : <input className="n-input" aria-label="Valor" type={col?.type === 'date' && r.op === 'is' ? 'date' : 'text'} value={r.value ?? ''} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })} />)}
-            {!readOnly && <button className="n-iconbtn" aria-label="Quitar filtro" onClick={() => updateView({ filter: rules.filter((_, j) => j !== i) })}>×</button>}
+                ? <select aria-label={tr('Valor')} value={r.value === 'false' ? 'false' : 'true'} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })}><option value="true">{tr('Marcada')}</option><option value="false">{tr('Sin marcar')}</option></select>
+                : <input className="n-input" aria-label={tr('Valor')} type={col?.type === 'date' && r.op === 'is' ? 'date' : 'text'} value={r.value ?? ''} disabled={readOnly} onChange={(e) => set(i, { value: e.target.value })} />)}
+            {!readOnly && <button className="n-iconbtn" aria-label={tr('Quitar filtro')} onClick={() => updateView({ filter: rules.filter((_, j) => j !== i) })}>×</button>}
           </div>
         );
       })}
-      {!readOnly && <button className="n-menu-item" onClick={() => updateView({ filter: [...rules, { columnId: db.columns[0].id, op: 'contains', value: '' }] })}>＋ Agregar filtro</button>}
+      {!readOnly && <button className="n-menu-item" onClick={() => updateView({ filter: [...rules, { columnId: db.columns[0].id, op: 'contains', value: '' }] })}>{tr('＋ Agregar filtro')}</button>}
     </Popover>
   );
 }
@@ -159,15 +160,15 @@ function SortPop({ db, view, anchor, onClose, updateView, readOnly }: { db: Data
   const set = (i: number, p: Partial<(typeof rules)[number]>) => updateView({ sort: rules.map((r, j) => (j === i ? { ...r, ...p } : r)) });
   return (
     <Popover anchor={anchor} onClose={onClose} className="n-menu n-rules" align="right" width={360}>
-      {rules.length === 0 && <div className="n-empty">Sin orden</div>}
+      {rules.length === 0 && <div className="n-empty">{tr('Sin orden')}</div>}
       {rules.map((r, i) => (
         <div className="n-rule" key={i}>
-          <select aria-label="Columna" value={r.columnId} disabled={readOnly} onChange={(e) => set(i, { columnId: e.target.value })}>{db.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <select aria-label="Dirección" value={r.dir} disabled={readOnly} onChange={(e) => set(i, { dir: e.target.value as 'asc' | 'desc' })}><option value="asc">Ascendente</option><option value="desc">Descendente</option></select>
-          {!readOnly && <button className="n-iconbtn" aria-label="Quitar orden" onClick={() => updateView({ sort: rules.filter((_, j) => j !== i) })}>×</button>}
+          <select aria-label={tr('Columna')} value={r.columnId} disabled={readOnly} onChange={(e) => set(i, { columnId: e.target.value })}>{db.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <select aria-label={tr('Dirección')} value={r.dir} disabled={readOnly} onChange={(e) => set(i, { dir: e.target.value as 'asc' | 'desc' })}><option value="asc">{tr('Ascendente')}</option><option value="desc">{tr('Descendente')}</option></select>
+          {!readOnly && <button className="n-iconbtn" aria-label={tr('Quitar orden')} onClick={() => updateView({ sort: rules.filter((_, j) => j !== i) })}>×</button>}
         </div>
       ))}
-      {!readOnly && <button className="n-menu-item" onClick={() => updateView({ sort: [...rules, { columnId: db.columns[0].id, dir: 'asc' }] })}>＋ Agregar orden</button>}
+      {!readOnly && <button className="n-menu-item" onClick={() => updateView({ sort: [...rules, { columnId: db.columns[0].id, dir: 'asc' }] })}>{tr('＋ Agregar orden')}</button>}
     </Popover>
   );
 }
@@ -247,22 +248,22 @@ function TableView({ db, view, rows, api, ctx, readOnly, onOpen, pin, updateView
               <th className="n-gutter" />
               {cols.map((c) => (
                 <th key={c.id} ref={(el) => { thRefs.current[c.id] = el; }} scope="col">
-                  <button className="n-th-btn" disabled={readOnly} tabIndex={readOnly ? -1 : 0} aria-label={`Propiedad ${c.name}`} onClick={() => setMenuCol(c.id)}><span className="n-th-i">{TYPE_ICON[c.type]}</span><span className="n-th-t">{c.name}</span></button>
-                  {!readOnly && <div className="n-resizer" role="separator" aria-label={`Ajustar ancho de ${c.name}`} onPointerDown={(e) => startResize(e, c)} />}
+                  <button className="n-th-btn" disabled={readOnly} tabIndex={readOnly ? -1 : 0} aria-label={tr('Propiedad {0}', c.name)} onClick={() => setMenuCol(c.id)}><span className="n-th-i">{TYPE_ICON[c.type]}</span><span className="n-th-t">{c.name}</span></button>
+                  {!readOnly && <div className="n-resizer" role="separator" aria-label={tr('Ajustar ancho de {0}', c.name)} onPointerDown={(e) => startResize(e, c)} />}
                 </th>
               ))}
-              {!readOnly && <th className="n-th-add"><button ref={addBtn} className="n-iconbtn" aria-label="Agregar propiedad" onClick={() => setAddOpen(true)}>＋</button></th>}
+              {!readOnly && <th className="n-th-add"><button ref={addBtn} className="n-iconbtn" aria-label={tr('Agregar propiedad')} onClick={() => setAddOpen(true)}>＋</button></th>}
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => <TableRow key={r.id} row={r} cols={cols} ctx={ctx} readOnly={readOnly} canDrag={!readOnly && !sorted} onOpen={onOpen} onDelete={() => void api.removeRow(r.id)} title={cellTitle(db, r)} />)}
           </tbody>
         </table>
-        <DragOverlay>{dragId ? <div className="n-drag-row">{cellTitle(db, db.rows.find((r) => r.id === dragId)!) || 'Sin título'}</div> : null}</DragOverlay>
+        <DragOverlay>{dragId ? <div className="n-drag-row">{cellTitle(db, db.rows.find((r) => r.id === dragId)!) || tr('Sin título')}</div> : null}</DragOverlay>
       </DndContext>
-      {!readOnly && <button className="n-new-row" onClick={() => void newRow()}>＋ Nuevo</button>}
-      <div className="n-db-count">{rows.length} {rows.length === 1 ? 'fila' : 'filas'}</div>
-      {addOpen && <Popover anchor={addBtn.current} onClose={() => setAddOpen(false)} className="n-menu" align="right"><div className="n-menu-h">Tipo de propiedad</div>{NEW_TYPES.map((t) => <button key={t} className="n-menu-item" aria-label={TYPE_LABEL[t]} onClick={() => addColumn(t)}><span className="n-th-i">{TYPE_ICON[t]}</span>{TYPE_LABEL[t]}</button>)}</Popover>}
+      {!readOnly && <button className="n-new-row" onClick={() => void newRow()}>{tr('＋ Nuevo')}</button>}
+      <div className="n-db-count">{rows.length} {rows.length === 1 ? tr('fila') : tr('filas')}</div>
+      {addOpen && <Popover anchor={addBtn.current} onClose={() => setAddOpen(false)} className="n-menu" align="right"><div className="n-menu-h">{tr('Tipo de propiedad')}</div>{NEW_TYPES.map((t) => <button key={t} className="n-menu-item" aria-label={TYPE_LABEL[t]} onClick={() => addColumn(t)}><span className="n-th-i">{TYPE_ICON[t]}</span>{TYPE_LABEL[t]}</button>)}</Popover>}
       {menuCol && db.columns.find((c) => c.id === menuCol) && <ColumnMenu col={db.columns.find((c) => c.id === menuCol)!} anchor={thRefs.current[menuCol] ?? addBtn.current} db={db} view={view} api={api} updateView={updateView} onClose={() => setMenuCol(null)} />}
     </div>
   );
@@ -273,14 +274,14 @@ function TableRow({ row, cols, ctx, readOnly, canDrag, onOpen, onDelete, title }
   const drop = useDroppable({ id: row.id });
   return (
     <tr ref={drop.setNodeRef} data-row={row.id} className={`n-row${drag.isDragging ? ' dragging' : ''}${drop.isOver && !drag.isDragging ? ' over' : ''}`}>
-      <td className="n-gutter">{canDrag && <button ref={drag.setNodeRef} className="n-handle" aria-label={`Arrastrar fila ${title}`} {...drag.listeners} {...drag.attributes}>⋮⋮</button>}</td>
+      <td className="n-gutter">{canDrag && <button ref={drag.setNodeRef} className="n-handle" aria-label={tr('Arrastrar fila {0}', title)} {...drag.listeners} {...drag.attributes}>⋮⋮</button>}</td>
       {cols.map((c) => (
         <td key={c.id} className={`n-td n-td-${c.type}`}>
           <CellEditor col={c} row={row} ctx={ctx} />
-          {c.type === 'title' && <button className="n-open" onClick={() => onOpen(row.id)} aria-label={`Abrir ${title || 'fila'}`}>ABRIR</button>}
+          {c.type === 'title' && <button className="n-open" onClick={() => onOpen(row.id)} aria-label={tr('Abrir {0}', title || tr('fila'))}>{tr('ABRIR')}</button>}
         </td>
       ))}
-      {!readOnly && <td className="n-td n-td-end"><button className="n-iconbtn n-row-del" aria-label={`Eliminar fila ${title}`} onClick={onDelete}>×</button></td>}
+      {!readOnly && <td className="n-td n-td-end"><button className="n-iconbtn n-row-del" aria-label={tr('Eliminar fila {0}', title)} onClick={onDelete}>×</button></td>}
     </tr>
   );
 }
@@ -288,9 +289,9 @@ function TableRow({ row, cols, ctx, readOnly, canDrag, onOpen, onDelete, title }
 function FormulaField({ col, onChange }: { col: Column; onChange: (f: string) => void }) {
   const [v, setV] = useState(col.formula ?? '');
   return <div className="n-formula-edit">
-    <div className="n-menu-h">Fórmula</div>
-    <textarea className="n-input n-formula-in" aria-label="Fórmula" rows={3} spellCheck={false} value={v} placeholder={'prop("Nombre")'} onChange={(e) => setV(e.target.value)} onBlur={() => { if (v !== (col.formula ?? '')) onChange(v); }} />
-    <div className="n-formula-hint n-faint">prop("Nombre"), + − × /, comparaciones, if(c, a, b), concat(…), length(x), round(n, d), now(), dateBetween(a, b, "days")</div>
+    <div className="n-menu-h">{tr('Fórmula')}</div>
+    <textarea className="n-input n-formula-in" aria-label={tr('Fórmula')} rows={3} spellCheck={false} value={v} placeholder={`prop("${tr('Nombre')}")`} onChange={(e) => setV(e.target.value)} onBlur={() => { if (v !== (col.formula ?? '')) onChange(v); }} />
+    <div className="n-formula-hint n-faint">{tr('prop("Nombre"), + − × /, comparaciones, if(c, a, b), concat(…), length(x), round(n, d), now(), dateBetween(a, b, "days")')}</div>
   </div>;
 }
 
@@ -298,10 +299,10 @@ function RelationTarget({ col, db, onChange }: { col: Column; db: Database; onCh
   const [list, setList] = useState<DatabaseSummary[] | null>(null);
   useEffect(() => { void listDatabases().then(setList, () => setList([])); }, []);
   return <div className="n-formula-edit">
-    <div className="n-menu-h">Base de datos relacionada</div>
-    <select className="n-input" aria-label="Base de datos relacionada" value={col.relationDb ?? ''} onChange={(e) => onChange(e.target.value)}>
-      <option value="">Elige una…</option>
-      {(list ?? []).map((d) => <option key={d.id} value={d.id}>{d.id === db.id ? '(esta) ' : ''}{d.title || d.pageTitle || 'Sin título'}{d.title && d.pageTitle && d.title !== d.pageTitle ? ` · ${d.pageTitle}` : ''}</option>)}
+    <div className="n-menu-h">{tr('Base de datos relacionada')}</div>
+    <select className="n-input" aria-label={tr('Base de datos relacionada')} value={col.relationDb ?? ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{tr('Elige una…')}</option>
+      {(list ?? []).map((d) => <option key={d.id} value={d.id}>{d.id === db.id ? `${tr('(esta)')} ` : ''}{d.title || d.pageTitle || tr('Sin título')}{d.title && d.pageTitle && d.title !== d.pageTitle ? ` · ${d.pageTitle}` : ''}</option>)}
     </select>
   </div>;
 }
@@ -316,17 +317,17 @@ function ColumnMenu({ col, anchor, db, view, api, updateView, onClose }: { col: 
   const move = (dir: number) => { const j = neighbour(dir); if (j < 0) return; const cs = [...db.columns]; const [x] = cs.splice(idx, 1); cs.splice(j, 0, x); api.updateDb({ columns: cs }); };
   return (
     <Popover anchor={anchor} onClose={onClose} className="n-menu" width={240}>
-      <input className="n-input" autoFocus onFocus={(e) => e.target.select()} aria-label="Nombre de la propiedad" value={col.name} onChange={(e) => patchCol({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onClose()} />
-      {!isTitle && <button className="n-menu-item" onClick={() => setTypes((t) => !t)}><span className="n-th-i">{TYPE_ICON[col.type]}</span>Tipo: {TYPE_LABEL[col.type]}</button>}
+      <input className="n-input" autoFocus onFocus={(e) => e.target.select()} aria-label={tr('Nombre de la propiedad')} value={col.name} onChange={(e) => patchCol({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && onClose()} />
+      {!isTitle && <button className="n-menu-item" onClick={() => setTypes((t) => !t)}><span className="n-th-i">{TYPE_ICON[col.type]}</span>{tr('Tipo:')} {TYPE_LABEL[col.type]}</button>}
       {types && NEW_TYPES.map((t) => <button key={t} className="n-menu-item n-sub" onClick={() => { api.changeType(col, t); setTypes(false); }}>{TYPE_ICON[t]} {TYPE_LABEL[t]}{t === col.type ? ' ✓' : ''}</button>)}
       {col.type === 'formula' && <FormulaField col={col} onChange={(formula) => patchCol({ formula })} />}
       {col.type === 'relation' && <RelationTarget col={col} db={db} onChange={(relationDb) => { patchCol({ relationDb }); for (const r of db.rows) if (!isEmpty(r.cells[col.id])) api.setCell(r.id, col.id, []); }} />}
-      <button className="n-menu-item" onClick={() => { updateView({ sort: [{ columnId: col.id, dir: 'asc' }] }); onClose(); }}>↑ Ordenar ascendente</button>
-      <button className="n-menu-item" onClick={() => { updateView({ sort: [{ columnId: col.id, dir: 'desc' }] }); onClose(); }}>↓ Ordenar descendente</button>
-      {!isTitle && neighbour(-1) > 0 && <button className="n-menu-item" onClick={() => { move(-1); onClose(); }}>← Mover a la izquierda</button>}
-      {!isTitle && neighbour(1) > 0 && <button className="n-menu-item" onClick={() => { move(1); onClose(); }}>→ Mover a la derecha</button>}
-      {!isTitle && <button className="n-menu-item" onClick={() => { updateView({ hidden: [...(view.hidden ?? []), col.id] }); onClose(); }}>Ocultar</button>}
-      {!isTitle && <button className="n-menu-item n-danger" onClick={() => { api.removeColumn(col); onClose(); }}>Eliminar propiedad</button>}
+      <button className="n-menu-item" onClick={() => { updateView({ sort: [{ columnId: col.id, dir: 'asc' }] }); onClose(); }}>{tr('↑ Ordenar ascendente')}</button>
+      <button className="n-menu-item" onClick={() => { updateView({ sort: [{ columnId: col.id, dir: 'desc' }] }); onClose(); }}>{tr('↓ Ordenar descendente')}</button>
+      {!isTitle && neighbour(-1) > 0 && <button className="n-menu-item" onClick={() => { move(-1); onClose(); }}>{tr('← Mover a la izquierda')}</button>}
+      {!isTitle && neighbour(1) > 0 && <button className="n-menu-item" onClick={() => { move(1); onClose(); }}>{tr('→ Mover a la derecha')}</button>}
+      {!isTitle && <button className="n-menu-item" onClick={() => { updateView({ hidden: [...(view.hidden ?? []), col.id] }); onClose(); }}>{tr('Ocultar')}</button>}
+      {!isTitle && <button className="n-menu-item n-danger" onClick={() => { api.removeColumn(col); onClose(); }}>{tr('Eliminar propiedad')}</button>}
     </Popover>
   );
 }
@@ -344,7 +345,7 @@ function BoardView({ db, view, rows, api, ctx, readOnly, onOpen, pin }: ViewProp
   const titleCol = db.columns.find((c) => c.type === 'title')!;
   const shown = db.columns.filter((c) => c.type !== 'title' && c.id !== groupCol?.id && !view.hidden?.includes(c.id));
   if (!groupCol) {
-    return <div className="n-board-empty n-faint">Este tablero necesita una propiedad de selección para agrupar. {!readOnly && <button className="n-link-btn" onClick={() => { const c: Column = { id: uid(), name: 'Estado', type: 'select', options: [] }; api.updateDb({ columns: [...db.columns, c], views: db.views.map((v) => (v.id === view.id ? { ...v, groupBy: c.id } : v)) }); }}>Crear propiedad «Estado»</button>}</div>;
+    return <div className="n-board-empty n-faint">{tr('Este tablero necesita una propiedad de selección para agrupar.')} {!readOnly && <button className="n-link-btn" onClick={() => { const c: Column = { id: uid(), name: tr('Estado'), type: 'select', options: [] }; api.updateDb({ columns: [...db.columns, c], views: db.views.map((v) => (v.id === view.id ? { ...v, groupBy: c.id } : v)) }); }}>{tr('Crear propiedad «Estado»')}</button>}</div>;
   }
   const valueOf = (r: Row) => { const v = r.cells[groupCol.id]; return typeof v === 'string' && optOf(groupCol, v) ? v : ''; };
   const groups = [...(groupCol.options ?? []).map((o) => ({ id: o.id, label: o.value })), ...(rows.some((r) => !valueOf(r)) ? [{ id: '', label: '' }] : [])];
@@ -381,7 +382,7 @@ function BoardView({ db, view, rows, api, ctx, readOnly, onOpen, pin }: ViewProp
           </BoardColumn>
         ))}
       </div>
-      <DragOverlay>{dragging ? <div className="n-card n-card-overlay"><div className="n-card-title">{String(dragging.cells[titleCol.id] || 'Sin título')}</div></div> : null}</DragOverlay>
+      <DragOverlay>{dragging ? <div className="n-card n-card-overlay"><div className="n-card-title">{String(dragging.cells[titleCol.id] || tr('Sin título'))}</div></div> : null}</DragOverlay>
     </DndContext>
   );
 }
@@ -390,13 +391,13 @@ function BoardColumn({ id, col, label, count, children, onAdd, readOnly }: { id:
   const { setNodeRef, isOver } = useDroppable({ id: `col:${id}` });
   const opt = optOf(col, id);
   return (
-    <section ref={setNodeRef} className={`n-col${isOver ? ' over' : ''}`} aria-label={label || `Sin ${col.name}`}>
+    <section ref={setNodeRef} className={`n-col${isOver ? ' over' : ''}`} aria-label={label || tr('Sin {0}', col.name)}>
       <header className="n-col-head">
-        {opt ? <Tag col={col} opt={opt} /> : <span className="n-tag n-bg-gray">Sin {col.name.toLowerCase()}</span>}
+        {opt ? <Tag col={col} opt={opt} /> : <span className="n-tag n-bg-gray">{tr('Sin')} {col.name.toLowerCase()}</span>}
         <span className="n-col-count">{count}</span>
       </header>
       {children}
-      {!readOnly && <button className="n-col-add" onClick={onAdd}>＋ Nuevo</button>}
+      {!readOnly && <button className="n-col-add" onClick={onAdd}>{tr('＋ Nuevo')}</button>}
     </section>
   );
 }
@@ -408,7 +409,7 @@ function BoardCard({ row, titleCol, shown, readOnly, onOpen, ctx }: { row: Row; 
   return (
     <div ref={(el) => { drag.setNodeRef(el); drop.setNodeRef(el); }} className={`n-card${drag.isDragging ? ' dragging' : ''}`} data-card={row.id} {...drag.listeners} {...drag.attributes} role="button" tabIndex={0}
       onClick={() => onOpen(row.id)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(row.id); }}>
-      <div className="n-card-title">{row.icon && <span className="n-emoji">{row.icon} </span>}{String(row.cells[titleCol.id] || '') || <span className="n-faint">Sin título</span>}</div>
+      <div className="n-card-title">{row.icon && <span className="n-emoji">{row.icon} </span>}{String(row.cells[titleCol.id] || '') || <span className="n-faint">{tr('Sin título')}</span>}</div>
       {chips.length > 0 && <div className="n-card-props">{chips.map((c) => <CellChip key={c.id} col={c} row={row} ctx={ctx} />)}</div>}
     </div>
   );
@@ -440,14 +441,14 @@ function CardsView({ db, view, rows, api, ctx, readOnly, onOpen, pin }: ViewProp
           return (
             <div key={r.id} className={gallery ? 'n-gcard' : 'n-lrow'} data-card={r.id} role="button" tabIndex={0} onClick={() => onOpen(r.id)} onKeyDown={(e) => { if (e.key === 'Enter') onOpen(r.id); }}>
               {gallery && (cover ? <img className="n-gcover" src={cover} alt="" loading="lazy" /> : <div className="n-gcover n-gcover-empty" />)}
-              <div className="n-gtitle">{r.icon && <span className="n-emoji">{r.icon} </span>}{String(r.cells[titleCol.id] || '') || <span className="n-faint">Sin título</span>}</div>
+              <div className="n-gtitle">{r.icon && <span className="n-emoji">{r.icon} </span>}{String(r.cells[titleCol.id] || '') || <span className="n-faint">{tr('Sin título')}</span>}</div>
               {props.length > 0 && <div className="n-card-props">{props.map((c) => <CellChip key={c.id} col={c} row={r} ctx={ctx} />)}</div>}
             </div>
           );
         })}
       </div>
-      {!readOnly && <button className="n-new-row n-new-cards" onClick={() => void add()}>＋ Nuevo</button>}
-      <div className="n-db-count">{rows.length} {rows.length === 1 ? 'fila' : 'filas'}</div>
+      {!readOnly && <button className="n-new-row n-new-cards" onClick={() => void add()}>{tr('＋ Nuevo')}</button>}
+      <div className="n-db-count">{rows.length} {rows.length === 1 ? tr('fila') : tr('filas')}</div>
     </div>
   );
 }

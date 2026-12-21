@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
-import type { Crumb, TreeItem } from '../../shared/contract.ts';
+import type { Crumb, Settings, TreeItem } from '../../shared/contract.ts';
 import { ApiError, getTree, takeKeepaliveDropped } from './api';
+import { lang, tr, trAny } from '../../shared/i18n.ts';
 
 // ── tree store (module level so editor-rendered components such as page mentions can read it) ──
 let tree: TreeItem[] = [];
@@ -8,7 +9,7 @@ let flat = new Map<string, { item: TreeItem; parentId: string | null; path: stri
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 function index(items: TreeItem[], parentId: string | null, path: string, out: typeof flat) {
-  for (const it of items) { out.set(it.id, { item: it, parentId, path }); index(it.children, it.id, path ? `${path} / ${it.title || 'Sin título'}` : it.title || 'Sin título', out); }
+  for (const it of items) { out.set(it.id, { item: it, parentId, path }); index(it.children, it.id, path ? `${path} / ${it.title || tr('Sin título')}` : it.title || tr('Sin título'), out); }
 }
 export function setTree(t: TreeItem[]) { tree = t; flat = new Map(); index(t, null, '', flat); emit(); }
 export async function refreshTree() { try { setTree(await getTree()); } catch (e) { if (!(e instanceof ApiError)) throw e; } }
@@ -35,7 +36,7 @@ let toast: ToastData = null; const tsubs = new Set<() => void>();
 export function showToast(text: string, action?: { label: string; run: () => void; ms?: number }) { toast = { id: Date.now(), text, action }; tsubs.forEach((f) => f()); }
 export function hideToast() { toast = null; tsubs.forEach((f) => f()); }
 export const useToast = () => useSyncExternalStore((f) => { tsubs.add(f); return () => tsubs.delete(f); }, () => toast);
-export const showSessionToast = () => showToast('Tu sesión expiró. Inicia sesión en otra pestaña y tus cambios se guardan aquí.', { label: 'Iniciar sesión', run: () => { window.open('/auth/login?next=/', '_blank'); } });
+export const showSessionToast = () => showToast(tr('Tu sesión expiró. Inicia sesión en otra pestaña y tus cambios se guardan aquí.'), { label: tr('Iniciar sesión'), run: () => { window.open('/auth/login?next=/', '_blank'); } });
 /** Runs a write that is not queued by a Saver; while the session is expired it keeps the change and retries every 4 s. */
 export async function retryOnExpired<T>(fn: () => Promise<T>): Promise<T> {
   for (;;) {
@@ -45,15 +46,21 @@ export async function retryOnExpired<T>(fn: () => Promise<T>): Promise<T> {
     }
   }
 }
-export const CONFLICT_TEXT = 'Alguien más editó esta página. Recarga para ver su versión.';
+export const CONFLICT_TEXT = tr('Alguien más editó esta página. Recarga para ver su versión.');
 
 // ── app-level context ──
-export type Me = { email: string; role?: 'reader' | 'editor' | 'admin'; canEdit: boolean; isAdmin?: boolean; homePageId: string | null; orgName: string; domain: string };
+export type Me = { email: string; role?: 'reader' | 'editor' | 'admin'; canEdit: boolean; isAdmin?: boolean; homePageId: string | null; orgName: string; domain: string; settings: Settings };
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
-export const MeCtx = createContext<Me>({ email: '', canEdit: false, isAdmin: false, homePageId: null, orgName: '', domain: '' });
+export const MeCtx = createContext<Me>({ email: '', canEdit: false, isAdmin: false, homePageId: null, orgName: '', domain: '', settings: { homePageId: null, archivePageId: null, labels: {} } });
+/** Set by App: reload /api/me after a settings change. */
+let reloadMe = () => {};
+export const setMeReloader = (f: () => void) => { reloadMe = f; };
+export const refreshMe = () => reloadMe();
+/** Shown name of a built-in property key or state: the workspace's own name, else the translated one. */
+export const useLabel = () => { const { labels } = useMe().settings; return (k: string) => labels[k] ?? trAny(k); };
 export const isRestricted = (id: string) => !!(lookupPage(id)?.item as { restricted?: boolean } | undefined)?.restricted;
 export const useMe = () => useContext(MeCtx);
-export const useWikiName = () => { const { orgName } = useMe(); return orgName ? `Wiki de ${orgName}` : 'Wiki'; };
+export const useWikiName = () => { const { orgName } = useMe(); return orgName ? tr('Wiki de {0}', orgName) : 'Wiki'; };
 export type Chrome = { crumbs: Crumb[]; title: string; icon: string; status: SaveStatus; setStatus: (s: SaveStatus) => void; setCrumbs: (c: Crumb[], title: string, icon: string) => void };
 export const ChromeCtx = createContext<Chrome>({ crumbs: [], title: '', icon: '', status: 'idle', setStatus: () => {}, setCrumbs: () => {} });
 export const useChrome = () => useContext(ChromeCtx);
@@ -126,7 +133,7 @@ export function useCloseOnEscape(on: boolean, close: () => void) {
 export { norm, stemWord } from './norm';
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MONTHS = lang() === 'es' ? ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "20 dic 2026, 14:32" in the browser's time zone */
 export function fmtDateTime(iso: string): string {
   const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0');

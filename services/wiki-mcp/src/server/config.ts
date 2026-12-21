@@ -1,3 +1,4 @@
+import { tr } from '../i18n.ts';
 import { wikiAppFromEnv, type WikiAppEnv } from '../wikiapp/env.ts';
 
 export interface Config {
@@ -6,7 +7,7 @@ export interface Config {
   googleClientId: string;
   googleClientSecret: string;
   allowedDomain: string;
-  wikiName: string; // from ORG_NAME: "wiki de Acme", or just "wiki"
+  wikiName: string; // from ORG_NAME: "Acme wiki", or just "wiki"
   denyEmails: Set<string>;
   adminEmails: Set<string>;
   dataDir: string;
@@ -32,7 +33,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     googleClientId: need('GOOGLE_CLIENT_ID'),
     googleClientSecret: need('GOOGLE_CLIENT_SECRET'),
     allowedDomain: need('ALLOWED_DOMAIN').toLowerCase(),
-    wikiName: env.ORG_NAME?.trim() ? `wiki de ${env.ORG_NAME.trim()}` : 'wiki',
+    wikiName: env.ORG_NAME?.trim() ? tr('wiki de {0}', env.ORG_NAME.trim()) : 'wiki',
     denyEmails: new Set(list(env.DENY_EMAILS)),
     adminEmails: new Set(list(env.ADMIN_EMAILS)),
     dataDir: need('DATA_DIR'),

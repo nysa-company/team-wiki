@@ -2,6 +2,7 @@ import express from 'express';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Config } from '../config.ts';
 import { GoogleVerifier, buildAuthorizeUrl, exchangeCode, newVerifier } from './google.ts';
+import { lang, tr } from '../../../shared/i18n.ts';
 
 export interface Auth {
   router: express.Router;
@@ -57,7 +58,7 @@ export function createAuth(d: AuthDeps): Auth {
   };
 
   const plain = (res: express.Response, status: number, msg: string, link?: [string, string]) =>
-    res.status(status).type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(cfg.orgName ? `Wiki de ${cfg.orgName}` : 'Wiki')}</title><style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#222}div{max-width:28rem;padding:1rem}a{color:#2b4738}</style></head><body><div><p>${esc(msg)}</p>${link ? `<p><a href="${esc(link[0])}">${esc(link[1])}</a></p>` : ''}</div></body></html>`);
+    res.status(status).type('html').send(`<!doctype html><html lang="${lang()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(cfg.orgName ? tr('Wiki de {0}', cfg.orgName) : 'Wiki')}</title><style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;color:#222}div{max-width:28rem;padding:1rem}a{color:#2b4738}</style></head><body><div><p>${esc(msg)}</p>${link ? `<p><a href="${esc(link[0])}">${esc(link[1])}</a></p>` : ''}</div></body></html>`);
 
   const startSession = (res: express.Response, email: string) => setCookie(res, 'kw_session', sign({ email, exp: now() + 12 * 3600_000 }), 12 * 3600, '/');
   const redirectUri = `${cfg.publicUrl}/auth/callback`;
@@ -71,34 +72,34 @@ export function createAuth(d: AuthDeps): Auth {
   });
 
   r.get('/callback', async (req, res) => {
-    const retry: [string, string] = ['/auth/login', 'Volver a intentar'];
+    const retry: [string, string] = ['/auth/login', tr('Volver a intentar')];
     const st = unsign(cookie(req, 'kw_login'));
     setCookie(res, 'kw_login', '', 0, '/auth');
     const { state, code } = req.query;
     if (!st || st.exp < now() || typeof state !== 'string' || !same(state, String(st.state)) || typeof code !== 'string') {
-      return void plain(res, 400, 'No pudimos verificar el inicio de sesión.', retry);
+      return void plain(res, 400, tr('No pudimos verificar el inicio de sesión.'), retry);
     }
     let email: string;
     try {
       const idToken = await exchangeCode({ clientId: cfg.googleClientId, clientSecret: cfg.googleClientSecret, allowedDomain: cfg.allowedDomain, fetch: d.fetch }, { code, redirectUri, verifier: st.verifier });
       email = (await verifier.verify(idToken, st.nonce)).email.toLowerCase();
     } catch {
-      return void plain(res, 403, 'No pudimos iniciar sesión con esa cuenta.', retry);
+      return void plain(res, 403, tr('No pudimos iniciar sesión con esa cuenta.'), retry);
     }
-    if (!allowed(email)) return void plain(res, 403, `Solo cuentas @${cfg.allowedDomain} pueden entrar.`, retry);
+    if (!allowed(email)) return void plain(res, 403, tr('Solo cuentas @{0} pueden entrar.', cfg.allowedDomain), retry);
     startSession(res, email);
     res.redirect(302, safeNext(st.next));
   });
 
   r.get('/logout', (_req, res) => {
     setCookie(res, 'kw_session', '', 0, '/');
-    plain(res, 200, 'Sesión cerrada.', ['/auth/login', 'Volver a entrar']);
+    plain(res, 200, tr('Sesión cerrada.'), ['/auth/login', tr('Volver a entrar')]);
   });
 
   if (cfg.authDevLogin) {
     r.get('/dev', (req, res) => {
       const email = String(req.query.email ?? '').trim().toLowerCase();
-      if (!allowed(email)) return void plain(res, 403, `Solo cuentas @${cfg.allowedDomain} pueden entrar.`);
+      if (!allowed(email)) return void plain(res, 403, tr('Solo cuentas @{0} pueden entrar.', cfg.allowedDomain));
       startSession(res, email);
       res.redirect(302, safeNext(req.query.next));
     });
