@@ -22,7 +22,7 @@ export function registerDatabaseTools(server: McpServer, { write, backend }: { w
 
   server.registerTool('crear_base', {
     title: tr('Crear una base de datos'),
-    description: `Crea una base de datos (tabla) dentro de una página y la inserta en su contenido. La primera columna (o la de tipo titulo) es el nombre de cada fila. Tipos: ${Object.keys(COLUMN_TYPES).join(', ')}. ${CELDAS} Hasta 100 filas. despuesDe = id de un bloque de la página (ver ⟦bloque <id> …⟧ en leer_pagina) o "final" (por defecto).`,
+    description: tr('Crea una base de datos (tabla) dentro de una página y la inserta en su contenido. La primera columna (o la de tipo titulo) es el nombre de cada fila. Tipos: {0}. {1} Hasta 100 filas. despuesDe = id de un bloque de la página (ver ⟦bloque <id> …⟧ en leer_pagina) o "final" (por defecto).', Object.keys(COLUMN_TYPES).join(', '), CELDAS),
     inputSchema: {
       docId: z.string().min(1).max(100), titulo: z.string().max(500), columnas: z.array(columna).min(1).max(50),
       filas: z.array(celdas).max(100).optional(), despuesDe: z.string().max(100).optional(),

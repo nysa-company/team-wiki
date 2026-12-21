@@ -1,5 +1,6 @@
 /** English texts of the connector, keyed by the Spanish source text. Tool and argument names stay as they are. */
 export const en = {
+  'Crea una base de datos (tabla) dentro de una página y la inserta en su contenido. La primera columna (o la de tipo titulo) es el nombre de cada fila. Tipos: {0}. {1} Hasta 100 filas. despuesDe = id de un bloque de la página (ver ⟦bloque <id> …⟧ en leer_pagina) o "final" (por defecto).': 'Creates a database (table) inside a page and inserts it in its content. The first column (or the one of type titulo) is the name of each row. columnas: nombre (name), tipo (type), opciones (options). Types: {0}. {1} Up to 100 rows (filas). despuesDe = id of a block of the page to insert after (see ⟦bloque <id> …⟧ in leer_pagina) or "final" for the end (default).',
   'redirect_uri invalida': 'invalid redirect_uri',
   'redirect_uri no puede tener fragmento': 'redirect_uri must not have a fragment',
   'redirect_uri no puede tener credenciales': 'redirect_uri must not have credentials',
