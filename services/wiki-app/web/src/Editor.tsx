@@ -1,0 +1,220 @@
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
+import { SideMenuExtension, SuggestionMenu } from '@blocknote/core/extensions';
+import { es } from '@blocknote/core/locales';
+import { BlockNoteView } from '@blocknote/mantine';
+import { DragHandleMenu, getDefaultReactSlashMenuItems, BlockColorsItem, RemoveBlockItem, SideMenu, SideMenuController, SuggestionMenuController, useComponentsContext, useCreateBlockNote, useExtensionState, type DefaultReactSuggestionItem } from '@blocknote/react';
+import type { Block } from '../../shared/contract.ts';
+import { columnDropCursor, insertColumns } from './columns';
+import { ApiError, createDatabase, createPage, duplicateDatabase, getDatabase, patchDatabase, resolveFileUrl, uploadFile } from './api';
+import { COLOR_LABEL, NOTION_COLORS, schema, type WikiEditor } from './schema';
+import { allPages, norm, refreshTree, showToast, uid } from './store';
+import { PageIcon } from './ui';
+
+function CalloutColorItem({ editor }: { editor: WikiEditor }) {
+  const C = useComponentsContext()!;
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => (s ? editor.getBlock(s.blockId) : undefined) }) as { id: string; type: string; props: Record<string, unknown> } | undefined;
+  if (!block) return null;
+  if (block.type !== 'callout') return null;
+  return (
+    <C.Generic.Menu.Root position="right" sub portalElement={null}>
+      <C.Generic.Menu.Trigger sub><C.Generic.Menu.Item className="bn-menu-item" subTrigger>Color</C.Generic.Menu.Item></C.Generic.Menu.Trigger>
+      <C.Generic.Menu.Dropdown sub className="bn-menu-dropdown n-color-menu">
+        {NOTION_COLORS.map((c) => (
+          <C.Generic.Menu.Item key={c} className="bn-menu-item" onClick={() => editor.updateBlock(block.id, { props: { color: c } } as never)} checked={block.props.color === c}>
+            <span className={`n-swatch n-cb-${c}`} />{COLOR_LABEL[c]}
+          </C.Generic.Menu.Item>
+        ))}
+      </C.Generic.Menu.Dropdown>
+    </C.Generic.Menu.Root>
+  );
+}
+
+// "Convertir en…" like Notion. Only blocks with plain inline text can change type (not images, tables, dividers, databases).
+const TURN_INTO: { label: string; type: string; props?: Record<string, unknown> }[] = [
+  { label: 'Texto', type: 'paragraph' }, { label: 'Título 1', type: 'heading', props: { level: 1 } }, { label: 'Título 2', type: 'heading', props: { level: 2 } },
+  { label: 'Título 3', type: 'heading', props: { level: 3 } }, { label: 'Lista con viñetas', type: 'bulletListItem' }, { label: 'Lista numerada', type: 'numberedListItem' },
+  { label: 'Lista de tareas', type: 'checkListItem' }, { label: 'Lista desplegable', type: 'toggleListItem' }, { label: 'Cita', type: 'quote' },
+  { label: 'Aviso', type: 'callout' }, { label: 'Código', type: 'codeBlock' },
+];
+const isCurrent = (b: { type: string; props: Record<string, unknown> }, t: (typeof TURN_INTO)[number]) => b.type === t.type && (b.type !== 'heading' || b.props.level === t.props?.level);
+
+function TurnIntoItem({ editor }: { editor: WikiEditor }) {
+  const C = useComponentsContext()!;
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => (s ? editor.getBlock(s.blockId) : undefined) }) as { id: string; type: string; props: Record<string, unknown>; content: unknown } | undefined;
+  if (!block || !Array.isArray(block.content)) return null;
+  // One block: clicking the ⋮⋮ handle selects just that block, so a multi-block conversion is not reachable from here.
+  const turn = (t: (typeof TURN_INTO)[number]) => editor.updateBlock(block.id, { type: t.type, props: t.props ?? {} } as never);
+  return (
+    <C.Generic.Menu.Root position="right" sub portalElement={null}>
+      <C.Generic.Menu.Trigger sub><C.Generic.Menu.Item className="bn-menu-item" subTrigger>Convertir en</C.Generic.Menu.Item></C.Generic.Menu.Trigger>
+      <C.Generic.Menu.Dropdown sub className="bn-menu-dropdown n-turn-menu">
+        {TURN_INTO.map((t) => <C.Generic.Menu.Item key={t.label} className="bn-menu-item" checked={isCurrent(block, t)} onClick={() => turn(t)}>{t.label}</C.Generic.Menu.Item>)}
+      </C.Generic.Menu.Dropdown>
+    </C.Generic.Menu.Root>
+  );
+}
+
+function DuplicateItem({ editor }: { editor: WikiEditor }) {
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => (s ? editor.getBlock(s.blockId) : undefined) }) as { id: string } | undefined;
+  const C = useComponentsContext()!;
+  if (!block) return null;
+  const strip = (b: Record<string, unknown>): Record<string, unknown> => ({ ...b, id: undefined, children: ((b.children as Record<string, unknown>[]) ?? []).map(strip) });
+  return <C.Generic.Menu.Item className="bn-menu-item" onClick={() => { const b = editor.getBlock(block.id); if (b) editor.insertBlocks([strip(b as never) as never], b.id, 'after'); }}>Duplicar</C.Generic.Menu.Item>;
+}
+
+// Extra Spanish words for the slash menu (BlockNote's own aliases miss "título", "tarea", "código", "separador"…).
+const SLASH_ES: Record<string, string> = {
+  heading: 'titulo', heading_2: 'titulo subtitulo', heading_3: 'titulo subtitulo', toggle_heading: 'titulo toggle desplegable', toggle_heading_2: 'titulo toggle desplegable', toggle_heading_3: 'titulo toggle desplegable',
+  toggle_list: 'toggle desplegable', bullet_list: 'bullet vinetas puntos', numbered_list: 'numerada numeros', check_list: 'checklist tarea tareas todo pendientes',
+  code_block: 'codigo', divider: 'separador linea raya', file: 'pdf adjunto', paragraph: 'texto parrafo', quote: 'cita',
+};
+const slashFilter = (items: (DefaultReactSuggestionItem & { key?: string })[], query: string) => {
+  const q = norm(query.trim());
+  return items.filter((i) => !q || norm([i.title, ...(i.aliases ?? []), SLASH_ES[i.key ?? ''] ?? ''].join(' ')).includes(q));
+};
+
+function pageItems(editor: WikiEditor, query: string): DefaultReactSuggestionItem[] {
+  const words = norm(query).split(/\s+/).filter(Boolean); // "politica vac" finds "Política de vacaciones"
+  const seen = new Map<string, number>();
+  return allPages().filter((p) => { const t = norm(p.title); return words.every((w) => t.includes(w)); }).slice(0, 10).map((p) => {
+    const title = p.title || 'Sin título', n = seen.get(title) ?? 0; seen.set(title, n + 1);
+    return {
+      // BlockNote keys menu rows by title and pages often share one: invisible suffixes keep React from showing stale rows that insert the wrong page.
+      title: title + '\u200b'.repeat(n), subtext: p.path || undefined, icon: <PageIcon icon={p.icon} />,
+      onItemClick: () => editor.insertInlineContent([{ type: 'pageMention', props: { pageId: p.id } }, ' ']),
+    };
+  });
+}
+
+export function RichEditor({ initial, editable, pageId, onChange, onEditor, children }: { initial: Block[]; editable: boolean; pageId: string; onChange?: (editor: WikiEditor) => void; onEditor?: (editor: WikiEditor) => void; children?: ReactNode }) {
+  const editor = useCreateBlockNote({
+    schema,
+    dictionary: { ...es, placeholders: { ...es.placeholders, default: "Escribe algo o '/' para comandos" } },
+    initialContent: initial.length ? (initial as never) : undefined,
+    uploadFile: async (f: File) => {
+      try { return await uploadFile(f, pageId); }
+      catch (err) { showToast(err instanceof ApiError && err.status === 413 ? 'El archivo pesa más de 25 MB.' : 'No se pudo subir el archivo.'); throw err; }
+    },
+    resolveFileUrl,
+    dropCursor: columnDropCursor,
+    // Plain multi-line text (no HTML) → one paragraph per line. BlockNote's default turns it into one paragraph with soft breaks;
+    // markdown-looking text and rich pastes still go through the default handler.
+    pasteHandler: ({ event, defaultPasteHandler }) => {
+      const dt = event.clipboardData;
+      const plainOnly = !!dt && dt.types.includes('text/plain') && !['text/html', 'blocknote/html', 'text/markdown', 'vscode-editor-data', 'Files'].some((t) => dt.types.includes(t));
+      return defaultPasteHandler(plainOnly && /\n/.test(dt.getData('text/plain').trim()) ? { plainTextAsMarkdown: false } : undefined);
+    },
+  }, []);
+  useMemo(() => { editor.isEditable = editable; }, [editor, editable]);
+  // Tab never moves focus out of the editor: BlockNote only handles it when the block can nest (not on the first block, for example).
+  useEffect(() => {
+    const el = editor.domElement; if (!el || !editable) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Tab' && !e.defaultPrevented) e.preventDefault(); };
+    el.addEventListener('keydown', h);
+    return () => el.removeEventListener('keydown', h);
+  }, [editor, editable]);
+  // A database block must own its database: a block whose id is already used earlier in this page, or belongs to another page
+  // (duplicated, copied, pasted), gets its own copy of the database.
+  const dbChecked = useRef(new Set<string>());
+  const dbBusy = useRef(new Set<string>());
+  const ensureOwnDatabases = (ed: WikiEditor) => {
+    if (!editable) return;
+    const seen = new Set<string>();
+    for (const b of ed.document) {
+      if (b.type !== 'database') continue;
+      const dbId = (b.props as { databaseId: string }).databaseId;
+      if (!dbId || dbBusy.current.has(b.id)) continue;
+      const dup = seen.has(dbId); seen.add(dbId);
+      if (!dup && dbChecked.current.has(dbId)) continue;
+      dbBusy.current.add(b.id);
+      void (async () => {
+        try {
+          if (!dup && (await getDatabase(dbId)).pageId === pageId) { dbChecked.current.add(dbId); return; }
+          const copy = await duplicateDatabase(dbId, pageId);
+          dbChecked.current.add(copy.id);
+          if (ed.getBlock(b.id)) ed.updateBlock(b.id, { props: { databaseId: copy.id } } as never);
+        } catch { showToast('No se pudo copiar la base de datos.'); } finally { dbBusy.current.delete(b.id); }
+      })();
+    }
+  };
+  useEffect(() => onEditor?.(editor), [editor]); // eslint-disable-line react-hooks/exhaustive-deps
+  // BlockNote keeps toggle open/closed state only in the DOM and the server does not keep block ids,
+  // so remember it per page + toggle position in this browser (like Notion). shortcut: inserting a toggle above shifts the saved positions.
+  useEffect(() => {
+    const KEY = `kw.toggles.${pageId}`;
+    const read = (): number[] => JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const el = editor.domElement; if (!el) return;
+    const buttons = () => [...el.querySelectorAll<HTMLElement>('.bn-toggle-button')];
+    const onClick = (e: Event) => {
+      const b = (e.target as Element).closest<HTMLElement>('.bn-toggle-button'); if (!b) return;
+      setTimeout(() => { const i = buttons().indexOf(b); const set = new Set(read()); if (b.getAttribute('aria-expanded') === 'true') set.add(i); else set.delete(i); localStorage.setItem(KEY, JSON.stringify([...set])); }, 0);
+    };
+    el.addEventListener('click', onClick);
+    const t = setTimeout(() => { const bs = buttons(); for (const i of read()) if (bs[i]?.getAttribute('aria-expanded') === 'false') bs[i].click(); }, 100);
+    return () => { clearTimeout(t); el.removeEventListener('click', onClick); };
+  }, [editor, pageId]);
+  const slashItems = async (query: string) => {
+    const items = getDefaultReactSlashMenuItems(editor) as unknown as (DefaultReactSuggestionItem & { group?: string; key?: string })[];
+    const basic = items.find((i) => i.key === 'paragraph')?.group ?? 'Bloques básicos';
+    const mkDb = (board: boolean) => async () => {
+      try {
+        let db = await createDatabase(pageId);
+        if (board) {
+          const col = { id: uid(), name: 'Estado', type: 'select' as const, options: [{ id: uid(), value: 'Por hacer', color: 'gray' as const }, { id: uid(), value: 'En curso', color: 'blue' as const }, { id: uid(), value: 'Listo', color: 'green' as const }] };
+          db = await patchDatabase(db.id, { version: db.version, columns: [...db.columns, col], views: [{ id: uid(), name: 'Tablero', type: 'board', groupBy: col.id }, ...db.views] });
+        }
+        insertOrUpdateBlockForSlashMenu(editor, { type: 'database', props: { databaseId: db.id } } as never);
+      } catch { showToast('No se pudo crear la base de datos.'); }
+    };
+    const extra: (DefaultReactSuggestionItem & { group: string; key: string })[] = [
+      { key: 'callout', title: 'Recuadro', subtext: 'Destaca un texto con un ícono', aliases: ['callout', 'recuadro', 'nota', 'aviso'], group: basic, icon: <span>💡</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never) },
+      ...[2, 3, 4].map((n) => ({ key: `columns-${n}`, title: `${n} columnas`, subtext: `${n} columnas lado a lado`, aliases: ['columnas', 'columns', 'dos columnas', 'tres columnas', 'cuatro columnas', 'dividir'], group: basic, icon: <span>▥</span>, onItemClick: () => insertColumns(editor, n) })),
+      { key: 'db-table', title: 'Base de datos: tabla', subtext: 'Tabla con propiedades', aliases: ['database', 'base de datos', 'tabla', 'table'], group: 'Bases de datos', icon: <span>▦</span>, onItemClick: mkDb(false) },
+      { key: 'db-board', title: 'Base de datos: tablero', subtext: 'Tablero estilo kanban', aliases: ['database', 'base de datos', 'tablero', 'board', 'kanban'], group: 'Bases de datos', icon: <span>▥</span>, onItemClick: mkDb(true) },
+      { key: 'new-page', title: 'Página', subtext: 'Crea una subpágina aquí', aliases: ['page', 'pagina', 'subpagina', 'subpágina'], group: 'Bases de datos', icon: <span>📄</span>, onItemClick: async () => {
+        try {
+          const np = await createPage({ parentId: pageId, title: '' });
+          await refreshTree();
+          editor.insertInlineContent([{ type: 'pageMention', props: { pageId: np.id } }, ' ']);
+        } catch { showToast('No se pudo crear la subpágina.'); }
+      } },
+      { key: 'page-link', title: 'Enlace a página', subtext: 'Menciona otra página de la wiki', aliases: ['mention', 'mencion', 'enlace', 'link', 'pagina'], group: 'Bases de datos', icon: <span>↗</span>, onItemClick: () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu('@', { deleteTriggerCharacter: true }) },
+    ];
+    const at = items.map((i) => i.group).lastIndexOf(basic);
+    items.splice(at + 1, 0, ...extra.slice(0, 4));
+    return slashFilter([...items, ...extra.slice(4)], query);
+  };
+
+  // Clicking the blank space under the last block continues writing there (Notion does the same).
+  const focusEnd = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const last = editor.document[editor.document.length - 1];
+    if (!last) return editor.focus();
+    if (Array.isArray(last.content) && last.type !== 'codeBlock') editor.setTextCursorPosition(last, 'end'); // below a code block, start a new paragraph
+    else editor.setTextCursorPosition(editor.insertBlocks([{ type: 'paragraph' }], last, 'after')[0], 'end');
+    editor.focus();
+  };
+  return (
+    <>
+    <BlockNoteView editor={editor} theme="light" editable={editable} slashMenu={false} sideMenu={false} onChange={() => { onChange?.(editor); ensureOwnDatabases(editor); }}
+      formattingToolbar={editable} linkToolbar={editable} filePanel={editable} tableHandles={editable}>
+      {editable && <>
+        <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
+        <SuggestionMenuController triggerCharacter="@" getItems={async (q) => pageItems(editor, q)} />
+        <SuggestionMenuController triggerCharacter="[[" getItems={async (q) => pageItems(editor, q)} />
+        <SideMenuController sideMenu={(props) => (
+          <SideMenu {...props} dragHandleMenu={(p) => (
+            <DragHandleMenu {...p}>
+              <RemoveBlockItem>Eliminar</RemoveBlockItem><DuplicateItem editor={editor} /><TurnIntoItem editor={editor} /><BlockColorsItem>Colores</BlockColorsItem>
+              <CalloutColorItem editor={editor} />
+            </DragHandleMenu>
+          )} />
+        )} />
+      </>}
+      {children}
+    </BlockNoteView>
+    {editable && <div className="n-tail" onMouseDown={focusEnd} />}
+    </>
+  );
+}

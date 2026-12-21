@@ -1,0 +1,5 @@
+**/node_modules
+web/dist
+**/.env
+web/src/fixtures
+web/e2e/.results
