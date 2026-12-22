@@ -35,7 +35,7 @@ export function registerDatabaseTools(server: McpServer, { write, backend }: { w
 
   server.registerTool('editar_base', {
     title: tr('Editar la estructura de una base'),
-    description: tr('Cambia el título, las columnas, las opciones de selección o la vista de una base (id de la base: ver leer_pagina). Los cambios: titulo; agregarColumnas [{nombre,tipo,opciones?,base?,formula?}]; renombrarColumnas [{de,a}]; quitarColumnas [nombre] (los datos no se borran: revertir los recupera); opciones [{columna, agregar?, renombrar?[{de,a}]}]; vista {tipo: tabla|tablero|galeria|lista, agruparPor?: columna de selección}.'),
+    description: tr('Cambia el título, las columnas, las opciones de selección o la vista de una base (id de la base: ver leer_pagina). Los cambios: titulo; agregarColumnas [{nombre,tipo,opciones?,base?,formula?}]; renombrarColumnas [{de,a}]; quitarColumnas [nombre] (los datos no se borran: revertir los recupera); opciones [{columna, agregar?, renombrar?[{de,a}]}]; vista {tipo: tabla|tablero|galeria|lista|calendario, agruparPor?: columna de selección (tablero), fecha?: columna de fecha (calendario)}.'),
     inputSchema: {
       id: z.string().min(1).max(100),
       cambios: z.object({
@@ -44,7 +44,7 @@ export function registerDatabaseTools(server: McpServer, { write, backend }: { w
         renombrarColumnas: z.array(z.object({ de: z.string(), a: z.string().min(1).max(200) })).max(50).optional(),
         quitarColumnas: z.array(z.string()).max(50).optional(),
         opciones: z.array(z.object({ columna: z.string(), agregar: z.array(z.string().min(1).max(200)).max(100).optional(), renombrar: z.array(z.object({ de: z.string(), a: z.string().min(1).max(200) })).max(100).optional() })).max(50).optional(),
-        vista: z.object({ tipo: z.enum(Object.keys(VIEW_TYPES) as [keyof typeof VIEW_TYPES, ...(keyof typeof VIEW_TYPES)[]]), agruparPor: z.string().optional() }).optional(),
+        vista: z.object({ tipo: z.enum(Object.keys(VIEW_TYPES) as [keyof typeof VIEW_TYPES, ...(keyof typeof VIEW_TYPES)[]]), agruparPor: z.string().optional(), fecha: z.string().optional() }).optional(),
       }),
     },
     annotations: { ...w, destructiveHint: true },

@@ -1,6 +1,6 @@
-import type { CellValue, Color, Column, ColumnType, Database, DbView, Row, SelectOption } from '../../shared/contract.ts';
+import type { Calc, CellValue, Color, Column, ColumnType, Database, DbView, Row, SelectOption } from '../../shared/contract.ts';
 import { computeFormula, formulaText, type FCol, type FVal } from '../../shared/formula.ts';
-import { norm } from './store';
+import { norm } from './norm.ts';
 import { lang, tr } from '../../shared/i18n.ts';
 
 /** What the cells of a database need to know beyond their own value: titles of related rows, names of attached files. */
@@ -59,7 +59,7 @@ export function applyView(db: Database, view: DbView, keep?: Set<string>, env: D
       if (f.op === 'isNotEmpty') return !empty(c, r);
       if (!val && c.type !== 'checkbox') return true; // no value picked yet: the rule doesn't filter
       if (f.op === 'is') {
-        if (c.type === 'select') return v === f.value;
+        if (c.type === 'select') return !optOf(c, f.value) || v === f.value; // the option was deleted: the rule no longer filters
         if (c.type === 'multiSelect') return Array.isArray(v) && v.includes(f.value ?? '');
         if (c.type === 'checkbox') return !!v === (f.value !== 'false');
         return norm(txt(c, r)) === val;
@@ -107,3 +107,53 @@ export function convertValue(from: Column, to: ColumnType, v: CellValue | undefi
     default: return undefined;
   }
 }
+
+/** What a column's footer can show, by type. */
+export const calcsFor = (c: Column): Calc[] => [
+  'count', 'filled', 'empty', ...(c.type === 'checkbox' ? [] : ['unique' as const]), 'pctFilled', 'pctEmpty',
+  ...(c.type === 'number' || c.type === 'formula' ? ['sum', 'avg', 'median', 'min', 'max', 'range'] as const : c.type === 'date' ? ['earliest', 'latest', 'range'] as const : []),
+];
+export const CALC_LABEL: Record<Calc, string> = {
+  count: tr('Contar todo'), filled: tr('Con valor'), empty: tr('Vacías'), unique: tr('Valores únicos'), pctFilled: tr('% con valor'), pctEmpty: tr('% vacías'),
+  sum: tr('Suma'), avg: tr('Promedio'), median: tr('Mediana'), min: tr('Mínimo'), max: tr('Máximo'), range: tr('Rango'), earliest: tr('Más antigua'), latest: tr('Más reciente'),
+};
+export function calcText(calc: Calc, c: Column, rows: Row[], db: Database, env: DbEnv): string {
+  const text = (r: Row) => textOf(c, r.cells[c.id], { db, env, row: r });
+  const has = (r: Row) => (c.type === 'formula' || c.type === 'relation' ? !!text(r) : !isEmpty(r.cells[c.id]));
+  const filled = rows.filter(has), pct = (n: number) => (rows.length ? `${Math.round((n / rows.length) * 100)}%` : '');
+  const fmt = (n: number) => n.toLocaleString(lang() === 'es' ? 'es-MX' : lang(), { maximumFractionDigits: 2 });
+  switch (calc) {
+    case 'count': return fmt(rows.length);
+    case 'filled': return fmt(filled.length);
+    case 'empty': return fmt(rows.length - filled.length);
+    case 'pctFilled': return pct(filled.length);
+    case 'pctEmpty': return pct(rows.length - filled.length);
+    case 'unique': return fmt(new Set(filled.flatMap((r) => { const v = r.cells[c.id]; return c.type !== 'formula' && Array.isArray(v) ? v.map(String) : [norm(text(r))]; })).size);
+  }
+  if (c.type === 'date') {
+    const d = filled.map((r) => String(r.cells[c.id])).sort(); if (!d.length) return '';
+    if (calc === 'range') return tr('{0} días', fmt(Math.round((Date.parse(d[d.length - 1]) - Date.parse(d[0])) / 864e5)));
+    return formatDate(calc === 'latest' ? d[d.length - 1] : d[0]);
+  }
+  const n = filled.map((r) => (c.type === 'formula' ? formulaSortValue(db, env, r, c) : r.cells[c.id])).filter((x): x is number => typeof x === 'number').sort((a, b) => a - b);
+  if (!n.length) return '';
+  const sum = n.reduce((a, b) => a + b, 0), mid = n.length >> 1;
+  switch (calc) {
+    case 'sum': return fmt(sum);
+    case 'avg': return fmt(sum / n.length);
+    case 'median': return fmt(n.length % 2 ? n[mid] : (n[mid - 1] + n[mid]) / 2);
+    case 'min': return fmt(n[0]);
+    case 'max': return fmt(n[n.length - 1]);
+    case 'range': return fmt(n[n.length - 1] - n[0]);
+    default: return ''; // a date total left on a column that changed type
+  }
+}
+
+/** The weeks shown for a month ('2026-12'), Sunday first, as yyyy-mm-dd. Days are plain text: no time zone can move them. */
+export function monthDays(month: string): string[] {
+  const [y, m] = month.split('-').map(Number), first = new Date(Date.UTC(y, m - 1, 1)), pad = first.getUTCDay();
+  const n = Math.ceil((pad + new Date(Date.UTC(y, m, 0)).getUTCDate()) / 7) * 7;
+  return Array.from({ length: n }, (_, i) => new Date(Date.UTC(y, m - 1, 1 - pad + i)).toISOString().slice(0, 10));
+}
+export const addMonths = (month: string, n: number) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };

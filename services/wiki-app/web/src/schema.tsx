@@ -6,6 +6,7 @@ import { EmojiPicker } from './emoji';
 import { navigateTo, usePageInfo } from './store';
 import { PageIcon } from './ui';
 import { DatabaseView } from './Database';
+import { EmbedBlock, LinkedDatabaseBlock, SyncedView, TocBlock } from './Blocks';
 import { tr } from '../../shared/i18n.ts';
 
 export const NOTION_COLORS = ['default', 'gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const;
@@ -54,6 +55,14 @@ const database = createReactBlockSpec(
   { render: ({ block }) => <div className="n-db-block" contentEditable={false}><DatabaseView databaseId={block.props.databaseId} /></div> },
 );
 
+const linkedDatabase = createReactBlockSpec(
+  { type: 'linkedDatabase', propSchema: { databaseId: { default: '' }, views: { default: '' } }, content: 'none' },
+  { render: ({ block, editor }) => <div className="n-db-block" contentEditable={false}><LinkedDatabaseBlock block={block} editor={editor as never} /></div> },
+);
+const toc = createReactBlockSpec({ type: 'toc', propSchema: {}, content: 'none' }, { render: ({ editor }) => <TocBlock editor={editor as never} /> });
+const embed = createReactBlockSpec({ type: 'embed', propSchema: { url: { default: '' } }, content: 'none' }, { render: ({ block, editor }) => <EmbedBlock block={block} editor={editor as never} /> });
+const synced = createReactBlockSpec({ type: 'synced', propSchema: { syncId: { default: '' } }, content: 'none' }, { render: ({ block, editor }) => <SyncedView block={block} editor={editor as never} /> });
+
 export function PageMentionView({ pageId }: { pageId: string }) {
   const info = usePageInfo(pageId);
   if (!info) return <span className="n-mention n-mention-off" contentEditable={false}><PageIcon icon="" size={16} /><span className="n-mention-t">{tr('Página restringida')}</span></span>;
@@ -80,7 +89,7 @@ const codeBlock = createCodeBlockSpec({
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, codeBlock, callout: callout(), database: database(), columnList: columnList(), column: column() },
+  blockSpecs: { ...defaultBlockSpecs, codeBlock, callout: callout(), database: database(), linkedDatabase: linkedDatabase(), toc: toc(), embed: embed(), synced: synced(), columnList: columnList(), column: column() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, pageMention: pageMention },
 });
 export type WikiEditor = typeof schema.BlockNoteEditor;

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
-import type { Block, Page } from '../../shared/contract.ts';
-import { ApiError, getPage, patchPage } from './api';
+import type { Block, Crumb, Page } from '../../shared/contract.ts';
+import { ApiError, applyTemplate, getPage, getTemplates, patchPage, setPageOptions } from './api';
 import { EmojiPicker } from './emoji';
 import { RichEditor } from './Editor';
 import { mergeBlocks, mergeProps, mergeValue, sig, withIds } from './merge';
 import type { WikiEditor } from './schema';
-import { CONFLICT_TEXT, Saver, patchTreeItem, showToast, useChrome, hideToast, type SaveStatus, useLabel } from './store';
+import { CONFLICT_TEXT, Saver, patchTreeItem, refreshTree, showToast, useChrome, hideToast, type SaveStatus, useLabel } from './store';
 import { DateValue } from './Cells';
 import { PageIcon, Popover } from './ui';
 import { tr } from '../../shared/i18n.ts';
@@ -18,6 +18,8 @@ function mentionedIds(blocks: unknown[], out = new Set<string>()): Set<string> {
   }
   return out;
 }
+
+const isBlank = (blocks: { type: string; content?: unknown; children?: unknown[] }[]) => blocks.every((b) => b.type === 'paragraph' && !(Array.isArray(b.content) && b.content.length) && !b.children?.length);
 
 export function PageView({ id }: { id: string }) {
   const [page, setPage] = useState<Page | null>(null);
@@ -88,6 +90,26 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
   useEffect(() => { const s = saver.current!; chrome.setStatus('idle'); return () => { s.dispose(); hideToast(); }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { chrome.setCrumbs(page.crumbs, title, icon); }, [page.crumbs, title, icon]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [opts, setOpts] = useState({ template: !!page.template, fullWidth: !!page.fullWidth });
+  useLayoutEffect(() => {
+    chrome.setPageMenu({ ...opts, editable, toggle: (k) => {
+      const v = !opts[k]; setOpts((o) => ({ ...o, [k]: v }));
+      setPageOptions(page.id, { [k]: v }).then(() => { if (k === 'template') showToast(v ? tr('Lista: aparecerá como plantilla al empezar una página vacía.') : tr('Ya no es una plantilla.')); })
+        .catch((e) => { setOpts((o) => ({ ...o, [k]: !v })); showToast(e instanceof ApiError ? e.message : tr('No se pudo completar la acción.')); });
+    } });
+    return () => chrome.setPageMenu(null);
+  }, [opts, editable, page.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An empty page offers the templates people have marked.
+  const [blank, setBlank] = useState(() => editable && !opts.template && isBlank(page.content));
+  const [templates, setTemplates] = useState<Crumb[]>([]);
+  const [filling, setFilling] = useState(false);
+  useEffect(() => { if (blank) getTemplates().then((t) => setTemplates(t.filter((x) => x.id !== page.id)), () => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const fill = async (id: string) => {
+    setFilling(true);
+    try { await saver.current!.flush(); await applyTemplate(page.id, id); await refreshTree(); reload(); }
+    catch (e) { setFilling(false); showToast(e instanceof ApiError ? e.message : tr('No se pudo usar la plantilla.')); }
+  };
+
   const grow = () => { const t = titleRef.current; if (t) { t.style.height = '0'; t.style.height = `${t.scrollHeight}px`; } };
   useLayoutEffect(grow, [title]);
   useEffect(() => { if ((loc.state as { focusTitle?: boolean } | null)?.focusTitle || (editable && !page.title && !page.content.length)) titleRef.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -108,7 +130,7 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
   const orphan = page.children.filter((c) => !mentioned.has(c.id));
 
   return (
-    <article className="n-page">
+    <article className={`n-page${opts.fullWidth ? ' n-wide' : ''}`}>
       <div className={`n-head${icon ? ' has-icon' : ''}`}>
         {icon && <button ref={iconBtn} className="n-page-icon" disabled={!editable} aria-label={tr('Cambiar ícono')} onClick={() => setIconPick(true)}><span>{icon}</span></button>}
         {editable && !icon && <div className="n-head-hover"><button ref={iconBtn} className="n-ghost" onClick={() => setIconPick(true)}>{tr('☺ Agregar ícono')}</button></div>}
@@ -141,10 +163,17 @@ function PageBody({ page, reload }: { page: Page; reload: () => void }) {
 
       <div ref={editorWrap} className="n-editor-wrap" data-testid="editor">
         <RichEditor initial={initial} onEditor={(e) => { editorRef.current = e; }} editable={editable} pageId={page.id} onChange={(ed) => {
-          contentRef.current = null;
+          contentRef.current = null; setBlank(editable && !opts.template && isBlank(ed.document as never));
           saver.current!.queue({ content: () => { const d = ed.document as unknown as Block[]; setMentioned(mentionedIds(d)); return d; } });
         }} />
       </div>
+
+      {blank && templates.length > 0 && (
+        <section className="n-start" aria-label={tr('Empezar con una plantilla')} data-testid="templates">
+          <div className="n-children-h">{tr('Empezar con una plantilla')}</div>
+          {templates.map((t) => <button key={t.id} type="button" className="n-start-i" disabled={filling} onClick={() => void fill(t.id)}><PageIcon icon={t.icon} /><span>{t.title || tr('Sin título')}</span></button>)}
+        </section>
+      )}
 
       {orphan.length > 0 && (
         <section className="n-children" aria-label={tr('Páginas en esta sección')}>

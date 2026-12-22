@@ -37,7 +37,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     if (m === 'PATCH') { if (b.version !== pg.version) return json({ error: 'conflict', message: 'x', current: full(pg) }, 409); Object.assign(pg, Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'version'))); pg.version++; return json(full(pg)); }
   }
   if (p[0] === 'databases') {
-    if (m === 'POST' && !p[1]) { const d: Database = { id: id(), pageId: b.pageId, title: '', columns: [{ id: 't', name: 'Nombre', type: 'title' }], views: [{ id: id(), name: 'Tabla', type: 'table' }], rows: [], readOnly: false, version: 1 }; dbs.set(d.id, d); return json(d); }
+    if (m === 'POST' && !p[1]) { const d: Database = { id: id(), pageId: b.pageId, title: '', columns: [{ id: 't', name: 'Nombre', type: 'title' }], views: [{ id: id(), name: 'Tabla', type: 'table' }], rows: [], templates: [], defaultTemplate: null, readOnly: false, version: 1 }; dbs.set(d.id, d); return json(d); }
     const d = dbs.get(p[1]); if (!d) return json({ error: 'not_found', message: 'x' }, 404);
     const out = () => ({ ...d, rows: d.rows.map((r) => rows.get(r.id)!) });
     if (p[2] === 'rows') { const r: Row = { id: id(), databaseId: d.id, cells: b.cells ?? {}, icon: '', content: [], version: 1, updatedAt: '', updatedBy: 'mock' }; rows.set(r.id, r); const i = b.afterId ? d.rows.findIndex((x) => x.id === b.afterId) : -1; d.rows.splice(i >= 0 ? i + 1 : d.rows.length, 0, r); return json(r); }

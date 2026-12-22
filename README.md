@@ -9,16 +9,17 @@ A self-hosted, Notion-like team wiki: nested pages, a block editor, databases, p
 ## Features
 
 - Pages that nest in a sidebar tree (drag to reorder or nest)
-- Block editor: slash menu, columns, toggles, callouts, tables, code, `@` page mentions
+- Block editor: slash menu, columns, toggles, callouts, tables, code, embeds, table of contents, synced blocks, `@` page mentions
+- Page templates and duplicate page
 - Images and files (up to 25 MB), served safely
-- Databases: table, board, gallery and list views; relations and formulas
+- Databases: table, board, gallery, list and calendar views; relations, formulas, totals, row templates, linked views, CSV import and export
 - Search that ignores accents and tolerates typos
 - Sharing like Notion: full / edit / view / none, for everyone, people or groups, inherited down the tree
 - Page history and trash, with restore
 - Concurrent edits merge block by block
 - Works on a phone
 - English and Spanish: each person picks their language
-- MCP server: 18 tools, Google sign-in per person, every agent write is logged and can be reverted
+- MCP server: 19 tools, Google sign-in per person, every agent write is logged and can be reverted
 
 Tour with screenshots: [features.md](docs/features.md).
 
@@ -47,7 +48,7 @@ PUBLIC_URL=http://localhost:3100 DATABASE_URL=postgres://postgres:dev@localhost:
 | | |
 |---|---|
 | [features.md](docs/features.md) | Tour of every feature |
-| [mcp.md](docs/mcp.md) | Connect AI agents; the 18 tools; safety model |
+| [mcp.md](docs/mcp.md) | Connect AI agents; the 19 tools; safety model |
 | [self-hosting.md](docs/self-hosting.md) | Architecture, env vars, Google OAuth, Docker, backups, upgrades |
 | [architecture.md](docs/architecture.md) | For contributors: layout, data model, access rules, tests |
 

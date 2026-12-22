@@ -1,9 +1,10 @@
 import { computeFormula, formulaText } from '../../shared/formula.ts';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import type { Access, Block, Column, DatabaseSummary, Crumb, Database, DbView, Group, Level, Page, PageAccess, PageProps, Role, Row, Settings, CellValue, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
+import type { Access, Block, Column, DatabaseSummary, Crumb, Database, DbView, Feedback, Group, Level, Page, PageAccess, PageProps, Role, Row, Settings, SyncedBlock, CellValue, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
 import { DEFAULT_ACCESS, atLeast, effective, levelIn, levelOf } from './access.ts';
 import { HttpError } from './errors.ts';
+import { cloneData, idsIn, remap, type Ids } from './clone.ts';
 import { shapeCell } from './cells.ts';
 import { blocksText, editDistance, fold, fixCodeStyles, rowText, searchTextOf, stem } from './text.ts';
 import { tr } from '../../shared/i18n.ts';
@@ -24,9 +25,12 @@ type Link = { id: string; title: string; icon: string; locked: boolean; deleted:
 const chainOf = (a: { access: Access | null }[]) => a.map((x) => x.access);
 
 export interface PageUpdate { version: number; title?: string; icon?: string; props?: PageProps; content?: Block[] }
-export interface DatabaseUpdate { version: number; title?: string; columns?: Column[]; views?: DbView[] }
+export interface DatabaseUpdate { version: number; title?: string; columns?: Column[]; views?: DbView[]; defaultTemplate?: string | null }
 export interface RowUpdate { version: number; cells?: Record<string, CellValue>; icon?: string; content?: Block[] }
 export interface SearchHit { id: string; title: string; icon: string; path: string; snippet: string; rowId?: string }
+
+export const MAX_COPY_PAGES = 200;
+export const FEEDBACK_PER_HOUR = 20;
 
 const STOPWORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'e', 'o', 'en', 'a', 'al', 'un', 'una', 'para', 'por', 'con', 'que', 'se', 'su', 'sus', 'es']);
 
@@ -135,7 +139,7 @@ export function createStore(pool: Pool) {
         }
         if (fresh.length && col.type === 'relation') {
           if (!col.relationDb) throw new HttpError(400, 'bad_cell', tr('Elige primero la base de datos relacionada de «{0}»', col.name.slice(0, 60)));
-          const rows = (await db.query('select r.id, d.page_id from db_rows r join databases d on d.id = r.database_id join pages p on p.id = d.page_id where r.id = any($1::text[]) and r.database_id = $2 and r.deleted_at is null and p.deleted_at is null', [fresh, col.relationDb])).rows;
+          const rows = (await db.query('select r.id, d.page_id from db_rows r join databases d on d.id = r.database_id join pages p on p.id = d.page_id where r.id = any($1::text[]) and r.database_id = $2 and r.deleted_at is null and not r.template and p.deleted_at is null', [fresh, col.relationDb])).rows;
           for (const f of fresh) { const r = rows.find((x) => x.id === f); if (!r || !(await seeing(r.page_id))) throw new HttpError(400, 'bad_cell', tr('La fila relacionada no existe o no tienes acceso («{0}»)', col.name.slice(0, 60))); }
         }
       }
@@ -176,10 +180,46 @@ export function createStore(pool: Pool) {
       ...(row.access?.everyone === 'none' && v.isAdmin ? { restricted: true as const } : {}),
       level,
       ...(v.isAdmin || (level === 'full' && !isLocked) ? { canShare: true as const } : {}),
+      ...(row.template ? { template: true as const } : {}),
+      ...(row.full_width ? { fullWidth: true as const } : {}),
       version: row.version,
       updatedAt: iso(row.updated_at),
       updatedBy: row.updated_by,
     };
+  }
+
+  /** Search text of a page. Synced blocks count only on the page that owns them: elsewhere they would show up to people who cannot see that page. */
+  async function pageSearch(db: Db, id: string, title: string, content: unknown, props: Record<string, unknown>): Promise<string> {
+    const ids = [...idsIn(content, 'synced', 'syncId')];
+    const own = ids.length ? (await db.query('select content from synced_blocks where id = any($1::text[]) and page_id = $2', [ids, id])).rows.flatMap((x) => x.content) : [];
+    return searchTextOf(title, own.length ? [...(content as unknown[]), ...own] : content, props);
+  }
+
+  /** Copies the page `rootId` and the subpages the viewer can see. `into` = an existing page that receives the root's content (templates); otherwise a new page after the original. */
+  async function copyPages(c: PoolClient, rootId: string, v: Viewer, into?: string): Promise<string> {
+    const all = (await c.query(
+      `with recursive s as (select id, 0 as depth from pages where id = $1 union all select p.id, s.depth + 1 from pages p join s on p.parent_id = s.id where p.deleted_at is null and s.depth < 100)
+       select p.* from pages p join s on s.id = p.id order by s.depth, p.sort`, [rootId])).rows;
+    const lv = await levels(c, v);
+    const ids: Ids = new Map([[rootId, into ?? randomUUID()]]);
+    const pages = all.filter((p) => { // parents come first: a hidden page takes its subpages with it
+      if (p.id !== rootId) { if (!ids.has(p.parent_id) || lv.get(p.id) === 'none') return false; ids.set(p.id, randomUUID()); }
+      return true;
+    });
+    if (pages.length > MAX_COPY_PAGES) throw new HttpError(400, 'too_many', tr('Esta página tiene demasiadas subpáginas para copiarla (máximo {0})', MAX_COPY_PAGES));
+    const root = pages[0];
+    const sort = into ? 0 : await sortAfter(c, 'pages', PAGE_SCOPE, root.parent_id, rootId);
+    for (const p of pages) if (p.id !== rootId || !into) await c.query('insert into pages (id, parent_id, sort, icon, full_width, access, updated_by) values ($1, $2, $3, $4, $5, $6, $7)',
+      [ids.get(p.id), p.id === rootId ? root.parent_id : ids.get(p.parent_id), p.id === rootId ? sort : p.sort, p.icon, p.full_width, p.access ? json(p.access) : null, v.email]);
+    await cloneData(c, pages.map((p) => p.content), pages.map((p) => p.id), ids, v.email, true);
+    for (const p of pages) {
+      const id = ids.get(p.id)!, content = remap(p.content, ids);
+      const mine = into && p.id === rootId ? (await c.query('select title, full_width from pages where id = $1', [id])).rows[0] : null;
+      const title = mine ? mine.title || p.title : p.id === rootId && p.title ? tr('{0} (copia)', p.title) : p.title;
+      await c.query('update pages set title = $2, icon = $3, props = $4, content = $5, full_width = $6, search_text = $7, updated_by = $8, updated_at = now(), version = version + $9 where id = $1',
+        [id, title, p.icon, json(p.props), json(content), p.full_width || !!mine?.full_width, await pageSearch(c, id, title, content, p.props), v.email, mine ? 1 : 0]);
+    }
+    return ids.get(rootId)!;
   }
 
   /** Sort value to insert/move an item after `afterId` (null = first, undefined = last) among its live siblings. */
@@ -290,7 +330,7 @@ export function createStore(pool: Pool) {
         const r = await c.query(
           `update pages set title = $2, icon = $3, props = $4, content = $5, search_text = $6, version = version + 1, updated_at = now(), updated_by = $7
            where id = $1 returning *`,
-          [id, title, u.icon ?? cur.icon, json(u.props ?? cur.props), json(content), searchTextOf(title, content, u.props ?? cur.props), email],
+          [id, title, u.icon ?? cur.icon, json(u.props ?? cur.props), json(content), await pageSearch(c, id, title, content, u.props ?? cur.props), email],
         );
         return { row: r.rows[0] };
       });
@@ -327,6 +367,45 @@ export function createStore(pool: Pool) {
           [id, email],
         );
       });
+    },
+
+    /** Settings of a page that are not its content: they do not make a new version, so they never clash with someone who is writing. */
+    async setPageOptions(id: string, u: { template?: boolean; fullWidth?: boolean }, v: Viewer): Promise<Page> {
+      await assertWritablePage(pool, id, v);
+      await pool.query('update pages set template = coalesce($2, template), full_width = coalesce($3, full_width) where id = $1', [id, u.template ?? null, u.fullWidth ?? null]);
+      return store.getPage(id, v);
+    },
+
+    /** A copy next to the original, with its subpages, databases and files. It keeps the access the original has. */
+    async duplicatePage(id: string, v: Viewer): Promise<Page> {
+      const nid = await tx(async (c) => {
+        await c.query('select pg_advisory_xact_lock(7340002)');
+        const { a } = await assertWritablePage(c, id, v);
+        if (a[1]) await assertWritablePage(c, a[1].id, v);
+        else if (!v.canEdit) throw noEdit();
+        return copyPages(c, id, v);
+      });
+      return store.getPage(nid, v);
+    },
+
+    async listTemplates(v: Viewer): Promise<Crumb[]> {
+      const r = await pool.query('select id, title, icon from pages where template and deleted_at is null and id <> all($1::text[]) order by title, id limit 100', [await hiddenIds(pool, v)]);
+      return r.rows;
+    },
+
+    /** Fills an empty page with a template. The page keeps its own place and access, and its title if it has one. */
+    async applyTemplate(id: string, templateId: string, v: Viewer): Promise<Page> {
+      await tx(async (c) => {
+        await c.query('select pg_advisory_xact_lock(7340002)');
+        const cur = (await c.query('select content from pages where id = $1 and deleted_at is null for update', [id])).rows[0];
+        if (!cur) throw notFound(tr('Página'));
+        await assertWritablePage(c, id, v);
+        await pageLevel(c, templateId, v);
+        if (!(await c.query('select 1 from pages where id = $1 and template', [templateId])).rowCount) throw new HttpError(400, 'not_template', tr('Esa página ya no es una plantilla'));
+        if (id === templateId || blocksText(cur.content) || (cur.content as Block[]).some((b) => b.type !== 'paragraph')) throw new HttpError(400, 'not_empty', tr('La página ya tiene contenido'));
+        await copyPages(c, templateId, v, id);
+      });
+      return store.getPage(id, v);
     },
 
     // ───────────── history ─────────────
@@ -424,7 +503,7 @@ export function createStore(pool: Pool) {
         pool.query(
           `select r.id, r.icon, r.cells, d.page_id, d.columns
              from db_rows r join databases d on d.id = r.database_id join pages p on p.id = d.page_id
-            where r.deleted_at is null and p.deleted_at is null and p.id <> all($2::text[]) and r.search_text like all($1::text[]) limit 500`,
+            where r.deleted_at is null and not r.template and p.deleted_at is null and p.id <> all($2::text[]) and r.search_text like all($1::text[]) limit 500`,
           [likes, hidden],
         ),
       ]);
@@ -514,7 +593,7 @@ export function createStore(pool: Pool) {
       }
       return {
         id: d.id, pageId: d.page_id, title: d.title, columns: d.columns, views: d.views,
-        rows: rows.rows.map(rowOf), readOnly: !atLeast(level, 'edit') || anc.some((a) => a.locked), version: d.version, ...(fileCols.length ? { files } : {}),
+        rows: rows.rows.filter((r) => !r.template).map(rowOf), templates: rows.rows.filter((r) => r.template).map(rowOf), defaultTemplate: rows.rows.some((r) => r.template && r.id === d.default_template) ? d.default_template : null, readOnly: !atLeast(level, 'edit') || anc.some((a) => a.locked), version: d.version, ...(fileCols.length ? { files } : {}),
       };
     },
 
@@ -560,15 +639,10 @@ export function createStore(pool: Pool) {
     async duplicateDatabase(id: string, pageId: string, v: Viewer): Promise<Database> {
       const src = await store.getDatabase(id, v); // 404 unless the viewer may see the source (🔒 included)
       await assertWritablePage(pool, pageId, v);
-      const nid = randomUUID();
-      await tx(async (c) => {
-        await c.query('insert into databases (id, page_id, title, columns, views, updated_by) values ($1, $2, $3, $4, $5, $6)', [nid, pageId, src.title, json(src.columns), json(src.views), v.email]);
-        await c.query(
-          `insert into db_rows (id, database_id, sort, cells, icon, content, updated_by, search_text)
-           select gen_random_uuid()::text, $2, sort, cells, icon, content, $3, search_text from db_rows where database_id = $1 and deleted_at is null`,
-          [id, nid, v.email],
-        );
-      });
+      const ids: Ids = new Map();
+      await tx((c) => cloneData(c, [[{ type: 'database', props: { databaseId: id } }]], [src.pageId], ids, v.email, false));
+      const nid = ids.get(id)!;
+      await pool.query('update databases set page_id = $3 where page_id = $2 and id = any($1::text[])', [[...ids.values()], src.pageId, pageId]);
       return store.getDatabase(nid, v);
     },
 
@@ -591,27 +665,58 @@ export function createStore(pool: Pool) {
       }
       const r = await pool.query(
         `update databases set title = coalesce($3, title), columns = coalesce($4::jsonb, columns), views = coalesce($5::jsonb, views),
+           default_template = case when $7 then $8 else default_template end,
            version = version + 1, updated_at = now(), updated_by = $6 where id = $1 and version = $2 returning id`,
-        [id, u.version, u.title ?? null, u.columns ? json(u.columns) : null, u.views ? json(u.views) : null, email],
+        [id, u.version, u.title ?? null, u.columns ? json(u.columns) : null, u.views ? json(u.views) : null, email, u.defaultTemplate !== undefined, u.defaultTemplate ?? null],
       );
       if (!r.rows[0]) throw new HttpError(409, 'conflict', tr('La base de datos cambió mientras la editabas'), { current: await store.getDatabase(id, v) });
       if (reindex) await reindexRows(id); // formula results are part of the search text
       return store.getDatabase(id, v);
     },
 
-    async createRow(databaseId: string, i: { cells?: Record<string, CellValue>; afterId?: string | null }, v: Viewer): Promise<Row> {
+    async createRow(databaseId: string, i: { cells?: Record<string, CellValue>; afterId?: string | null; templateId?: string; template?: boolean }, v: Viewer): Promise<Row> {
       const email = v.email;
       const id = await tx(async (c) => {
         const d = (await c.query('select page_id, columns from databases where id = $1', [databaseId])).rows[0];
         if (!d) throw notFound(tr('Base de datos'));
         await assertWritablePage(c, d.page_id, v);
-        const cells = await checkCells(c, v, d.columns, i.cells ?? {});
+        const t = i.templateId ? (await c.query('select icon, cells, content from db_rows where id = $1 and database_id = $2 and template and deleted_at is null', [i.templateId, databaseId])).rows[0] : null;
+        if (i.templateId && !t) throw notFound(tr('Plantilla'));
+        const cells = { ...t?.cells, ...(await checkCells(c, v, d.columns, i.cells ?? {})) }; // what the person chose (a board column, a day) wins
+        const ids: Ids = new Map();
+        if (t) await cloneData(c, [t.content], [d.page_id], ids, email, false); // each row gets its own copy of a database inside the template
         const sort = await sortAfter(c, 'db_rows', 'database_id = $1', databaseId, i.afterId);
         const nid = randomUUID();
-        await c.query('insert into db_rows (id, database_id, sort, cells, updated_by, search_text) values ($1, $2, $3, $4, $5, $6)', [nid, databaseId, sort, json(cells), email, fold(rowText(d.columns, cells))]);
+        await c.query('insert into db_rows (id, database_id, sort, cells, updated_by, search_text, icon, content, template) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+          [nid, databaseId, sort, json(cells), email, fold(rowText(d.columns, cells)), t?.icon ?? '', json(remap(t?.content ?? [], ids)), !!i.template]);
         return nid;
       });
       return rowOf((await pool.query('select * from db_rows where id = $1', [id])).rows[0]);
+    },
+
+    /** Many rows at the end, all or nothing (CSV import). */
+    async createRows(databaseId: string, list: Record<string, CellValue>[], v: Viewer): Promise<string[]> {
+      return tx(async (c) => {
+        const d = (await c.query('select page_id, columns from databases where id = $1', [databaseId])).rows[0];
+        if (!d) throw notFound(tr('Base de datos'));
+        await assertWritablePage(c, d.page_id, v);
+        const cells: Record<string, CellValue>[] = [];
+        for (const x of list) cells.push(await checkCells(c, v, d.columns, x));
+        const from = await sortAfter(c, 'db_rows', 'database_id = $1', databaseId, undefined);
+        const ids = cells.map(() => randomUUID());
+        await c.query(
+          `insert into db_rows (id, database_id, sort, cells, updated_by, search_text)
+           select x.id, $1, $2::float8 + x.n - 1, x.cells, $3, x.s from unnest($4::text[], $5::jsonb[], $6::text[]) with ordinality as x(id, cells, s, n)`,
+          [databaseId, from, v.email, ids, cells.map(json), cells.map((x) => fold(rowText(d.columns, x)))],
+        );
+        return ids;
+      });
+    },
+    async deleteRows(databaseId: string, ids: string[], v: Viewer): Promise<void> {
+      const d = (await pool.query('select page_id from databases where id = $1', [databaseId])).rows[0];
+      if (!d) throw notFound(tr('Base de datos'));
+      await assertWritablePage(pool, d.page_id, v);
+      await pool.query('update db_rows set deleted_at = now() where database_id = $1 and id = any($2::text[]) and deleted_at is null', [databaseId, ids]);
     },
 
     async rowPage(rowId: string, v: Viewer): Promise<string> {
@@ -658,6 +763,7 @@ export function createStore(pool: Pool) {
     async deleteRow(id: string, v: Viewer): Promise<void> {
       await store.rowPage(id, v);
       await pool.query('update db_rows set deleted_at = now() where id = $1', [id]);
+      await pool.query('update databases set default_template = null where default_template = $1', [id]);
     },
 
     /** Undo deleteRow (same permission rules: the viewer must be able to edit the database's page). */
@@ -666,6 +772,67 @@ export function createStore(pool: Pool) {
       if (!r) throw notFound(tr('Fila'));
       await assertWritablePage(pool, r.page_id, v);
       await pool.query('update db_rows set deleted_at = null where id = $1', [id]);
+    },
+
+    // ───────────── synced blocks (they follow the access of the page where they were made) ─────────────
+    async getSynced(id: string, v: Viewer): Promise<SyncedBlock> {
+      const s = (await pool.query('select * from synced_blocks where id = $1', [id])).rows[0];
+      if (!s) throw notFound(tr('Bloque sincronizado'));
+      const { a, level } = await pageLevel(pool, s.page_id, v).catch(() => { throw notFound(tr('Bloque sincronizado')); });
+      const used = await pool.query(`select id, title, icon from pages where deleted_at is null and content::text like $1 and id <> all($2::text[]) order by title limit 50`, [`%"${id.replace(/[\\%_]/g, '\\$&')}"%`, await hiddenIds(pool, v)]);
+      return { id, pageId: s.page_id, content: fixCodeStyles(s.content), readOnly: !atLeast(level, 'edit') || a.some((x) => x.locked), pages: used.rows, version: s.version, updatedAt: iso(s.updated_at), updatedBy: s.updated_by };
+    },
+    async createSynced(pageId: string, content: Block[], v: Viewer): Promise<SyncedBlock> {
+      await assertWritablePage(pool, pageId, v);
+      assertSyncable(content);
+      const id = randomUUID();
+      await pool.query('insert into synced_blocks (id, page_id, content, updated_by) values ($1, $2, $3, $4)', [id, pageId, json(fixCodeStyles(content)), v.email]);
+      return store.getSynced(id, v);
+    },
+    async patchSynced(id: string, u: { version: number; content: Block[] }, v: Viewer): Promise<SyncedBlock> {
+      assertSyncable(u.content);
+      const ok = await tx(async (c) => {
+        const cur = (await c.query('select * from synced_blocks where id = $1 for update', [id])).rows[0];
+        if (!cur) throw notFound(tr('Bloque sincronizado'));
+        await assertWritablePage(c, cur.page_id, v);
+        if (cur.version !== u.version) return false;
+        // earlier states are kept like a page's (one per 10 minutes), under the key `synced:<id>`
+        await c.query(`insert into page_versions (page_id, version, title, icon, props, content, "at", "by") select $1, $2, '', '', '{}', $3, $4, $5
+          where not exists (select 1 from page_versions where page_id = $1 and saved_at > now() - make_interval(secs => $6::float8))`, [`synced:${id}`, cur.version, json(cur.content), cur.updated_at, cur.updated_by, windowMs() / 1000]);
+        await c.query('update synced_blocks set content = $2, version = version + 1, updated_at = now(), updated_by = $3 where id = $1', [id, json(fixCodeStyles(u.content)), v.email]);
+        const p = (await c.query('select * from pages where id = $1', [cur.page_id])).rows[0];
+        await c.query('update pages set search_text = $2 where id = $1', [p.id, await pageSearch(c, p.id, p.title, p.content, p.props)]);
+        return true;
+      });
+      if (!ok) throw new HttpError(409, 'conflict', tr('El bloque cambió mientras lo editabas'), { current: await store.getSynced(id, v) });
+      return store.getSynced(id, v);
+    },
+
+    // ───────────── comments ─────────────
+    async addFeedback(i: { kind: 'page' | 'connector'; pageId?: string; tool?: string; text: string }, v: Viewer): Promise<void> {
+      if (i.pageId) await pageLevel(pool, i.pageId, v);
+      const n = (await pool.query(`select count(*)::int as n from feedback where "by" = $1 and "at" > now() - interval '1 hour'`, [v.email])).rows[0].n;
+      if (n >= FEEDBACK_PER_HOUR) throw new HttpError(429, 'rate_limited', tr('Máximo {0} comentarios por hora', FEEDBACK_PER_HOUR));
+      await pool.query('insert into feedback (kind, page_id, tool, text, "by") values ($1, $2, $3, $4, $5)', [i.kind, i.pageId ?? null, i.tool ?? null, i.text, v.email]);
+    },
+    /** A search that found nothing. Counted per text, without who searched. */
+    async logEmptySearch(q: string): Promise<void> {
+      const text = fold(q).replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (text) await pool.query(`insert into feedback (kind, text) values ('search', $1) on conflict (text) where kind = 'search' and resolved_at is null do update set times = feedback.times + 1, "at" = now()`, [text]);
+    },
+    /** With a page: its comments, for whoever can edit it. Without: everything, for admins (checked by the route). */
+    async listFeedback(pageId: string | null, v: Viewer): Promise<Feedback[]> {
+      if (pageId && !atLeast((await pageLevel(pool, pageId, v)).level, 'edit')) throw noEdit();
+      const r = await pool.query(`select f.*, p.title as page_title from feedback f left join pages p on p.id = f.page_id where ($1::text is null or f.page_id = $1) order by (f.resolved_at is not null), f."at" desc limit 300`, [pageId]);
+      return r.rows.map((x) => ({ id: Number(x.id), kind: x.kind, page: x.page_id ? { id: x.page_id, title: x.page_title } : null, tool: x.tool, text: x.text, by: x.by, times: x.times, at: iso(x.at), resolved: x.resolved_at ? { at: iso(x.resolved_at), by: x.resolved_by } : null }));
+    },
+    async resolveFeedback(id: number, resolved: boolean, v: Viewer): Promise<void> {
+      const f = (await pool.query('select kind, page_id, text from feedback where id = $1', [id])).rows[0];
+      if (!f) throw notFound(tr('Comentario'));
+      if (!v.isAdmin && (!f.page_id || !atLeast((await pageLevel(pool, f.page_id, v)).level, 'edit'))) throw noEdit();
+      // reopening a search that is already counted again: keep the open one
+      if (!resolved && f.kind === 'search' && (await pool.query(`select 1 from feedback where kind = 'search' and text = $1 and resolved_at is null and id <> $2`, [f.text, id])).rowCount) return;
+      await pool.query('update feedback set resolved_at = case when $2 then now() end, resolved_by = case when $2 then $3 end where id = $1', [id, resolved, v.email]);
     },
 
     // ───────────── access ─────────────
@@ -803,6 +970,11 @@ export function createStore(pool: Pool) {
     },
   };
   return store;
+}
+
+/** A synced block cannot hold another one (they could contain each other) nor a database of its own. */
+function assertSyncable(content: Block[]): void {
+  if (idsIn(content, 'synced', 'syncId').size || idsIn(content, 'database', 'databaseId').size) throw new HttpError(400, 'bad_block', tr('Un bloque sincronizado no puede contener otro bloque sincronizado ni una base de datos'));
 }
 
 export type Store = ReturnType<typeof createStore>;

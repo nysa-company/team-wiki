@@ -61,7 +61,7 @@ export async function reindexSearch(pool: Pool): Promise<void> {
     if (done) return;
     await c.query('update db_rows set search_text = null'); // backfillRowSearch refills these
     for (let last = ''; ; ) {
-      const r = await c.query('select id, title, content, props from pages where id > $1 order by id limit 200', [last]);
+      const r = await c.query(`select id, title, props, content || coalesce((select jsonb_agg(b) from synced_blocks s, jsonb_array_elements(s.content) b where s.page_id = p.id and p.content::text like '%"' || s.id || '"%'), '[]') as content from pages p where id > $1 order by id limit 200`, [last]);
       if (!r.rows.length) break;
       last = r.rows[r.rows.length - 1].id;
       await c.query('update pages t set search_text = v.s from (select unnest($1::text[]) id, unnest($2::text[]) s) v where t.id = v.id', [r.rows.map((x) => x.id), r.rows.map((x) => searchTextOf(x.title, x.content, x.props))]);

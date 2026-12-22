@@ -3,7 +3,7 @@
 import type { Store } from '../db/store.ts';
 import type { Actor, HistoryEntry, NeedsConfirmation, PageRef, WikiBackend, WriteDone } from '../server/tools.ts';
 import { DatabaseOps, SNAP, decodeSnap } from './databases.ts';
-import { blocksToMarkdown, houseFormat, mergePlan, parseAppend, parseBlocks, planReplace, type Block, type RenderCtx } from './markdown.ts';
+import { blockId, blocksToMarkdown, houseFormat, mergePlan, parseAppend, parseBlocks, planReplace, type Block, type RenderCtx } from './markdown.ts';
 import { viewBase, withDisplay, type BaseView, type Db } from './db-render.ts';
 import { importExternalFiles, isImageType, MAX_FILE_BYTES, nameFromUrl, safeDownload, sniffType, type ImportDeps } from './files.ts';
 import { tr } from '../i18n.ts';
@@ -191,8 +191,13 @@ export class WikiAppBackend implements WikiBackend {
     for (const k of keys) if (p.props?.[k]) properties[name(k)] = k === 'Estado' ? name(p.props[k]) : p.props[k];
     if (p.crumbs?.length) properties[tr('Carpeta')] = p.crumbs.map((c) => c.title).join('/');
     const markdown = blocksToMarkdown(p.content ?? [], await this.titles(actor, p.content ?? []), await this.dbCtx(actor, p.content ?? []));
+    const ids = [...new Set(flat(p.content ?? []).filter((b) => b.type === 'synced').map((b) => String(b.props?.syncId ?? '')).filter(Boolean))].slice(0, 20);
+    const synced = (await Promise.all(ids.map(async (id) => {
+      const c = await this.req<{ content: Block[] }>(actor, 'GET', `/api/synced/${enc(id)}`).then((s) => s.content ?? [], () => null); // null = no access or gone
+      return c && { blockId: blockId(flat(p.content).find((b) => b.type === 'synced' && b.props?.syncId === id)!, 0), markdown: blocksToMarkdown(c, await this.titles(actor, c)) };
+    }))).filter((x) => x !== null);
     return {
-      docId, title: p.title, markdown, properties,
+      docId, title: p.title, markdown, properties, synced,
       children: (p.children ?? []).map((c) => ({ docId: c.id, title: c.title, path: [...(p.crumbs ?? []).map((x) => x.title), p.title].join('/') })),
     };
   }
@@ -347,6 +352,10 @@ export class WikiAppBackend implements WikiBackend {
     const before: PageOp = { k: 'props', title: page.title, icon: page.icon, props: page.props ?? {} };
     const done = await this.req<Page>(q.actor, 'PATCH', `/api/pages/${enc(q.docId)}`, { version: page.version, title, icon, props });
     return { kind: 'done', docId: q.docId, title: done.title, summary: tr('propiedades actualizadas'), beforeRef: pageRef(before), afterRef: ref(done.version) };
+  }
+
+  async sendFeedback(q: { text: string; docId?: string; tool?: string; actor: Actor }): Promise<void> {
+    await this.req(q.actor, 'POST', '/api/feedback', { kind: q.docId ? 'page' : 'connector', pageId: q.docId, tool: q.tool, text: q.text });
   }
 
   async trashPage(q: { docId: string; actor: Actor }): Promise<WriteDone> {

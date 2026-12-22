@@ -204,7 +204,7 @@ test('db-j) a wide table keeps its title column in view while scrolling sideways
   const scroller = page.locator('.n-table-scroll');
   await expect(page.getByTestId('database').locator('[data-row]')).toHaveCount(1);
   await scroller.evaluate((e) => { e.scrollLeft = 600; });
-  const [box, title] = await Promise.all([scroller.boundingBox(), page.locator('td.n-td-title').boundingBox()]);
+  const [box, title] = await Promise.all([scroller.boundingBox(), page.locator('tbody td.n-td-title').boundingBox()]);
   const padL = await scroller.evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft)); // sticky offsets start after the scroller's padding
   expect(title!.x).toBeGreaterThanOrEqual(box!.x);
   expect(title!.x).toBeLessThan(box!.x + padL + 100);
@@ -252,6 +252,7 @@ test('db-k) deleting a property can be undone with its values; url cells only li
   await login(reader, READER_EMAIL);
   const rp = await reader.newPage();
   await open(rp, p.id);
+  await expect(rp.getByTestId('database').locator('[data-row]')).toHaveCount(2);
   const hrefs = await rp.locator('a.n-cell-url').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute('href')));
   expect(hrefs).toEqual(['https://example.com']);
   await reader.close();

@@ -518,7 +518,7 @@ test('t) page: rename, icon set/remove, breadcrumbs, back/forward, deep link', a
 });
 
 test('u) database table: columns (add/rename/type/hide/delete), sort, filter, delete row, open row', async ({ context, page }) => {
-  const { page: p } = await createPageWithDb(context, `Tabla ${uniq()}`, ['Beta', 'Alfa', 'Gamma']);
+  const { page: p, db: { id: dbId } } = await createPageWithDb(context, `Tabla ${uniq()}`, ['Beta', 'Alfa', 'Gamma']);
   await open(page, p.id);
   const db = page.getByTestId('database');
   const titles = () => db.locator('[data-row] .n-cell-title').evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
@@ -587,6 +587,7 @@ test('u) database table: columns (add/rename/type/hide/delete), sort, filter, de
   await db.getByRole('button', { name: 'Propiedad Etiqueta' }).click();
   await page.getByRole('button', { name: 'Eliminar propiedad' }).click();
   await expect(db.getByRole('button', { name: 'Propiedad Etiqueta' })).toHaveCount(0);
+  await expect.poll(async () => (await apiGet<Database>(context, `/api/databases/${dbId}`)).columns.map((c) => c.name)).not.toContain('Etiqueta');
   await page.reload();
   await expect(page.getByTestId('database').locator('[data-row]')).toHaveCount(2);
   await expect(page.getByTestId('database').getByRole('button', { name: 'Propiedad Etiqueta' })).toHaveCount(0);

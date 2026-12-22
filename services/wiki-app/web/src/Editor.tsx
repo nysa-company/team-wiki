@@ -6,7 +6,8 @@ import { BlockNoteView } from '@blocknote/mantine';
 import { DragHandleMenu, getDefaultReactSlashMenuItems, BlockColorsItem, RemoveBlockItem, SideMenu, SideMenuController, SuggestionMenuController, useComponentsContext, useCreateBlockNote, useExtensionState, type DefaultReactSuggestionItem } from '@blocknote/react';
 import type { Block } from '../../shared/contract.ts';
 import { columnDropCursor, insertColumns } from './columns';
-import { ApiError, createDatabase, createPage, duplicateDatabase, getDatabase, patchDatabase, resolveFileUrl, uploadFile } from './api';
+import { SYNC_CLIP } from './Blocks';
+import { ApiError, createDatabase, createPage, createSynced, duplicateDatabase, getDatabase, patchDatabase, resolveFileUrl, uploadFile } from './api';
 import { COLOR_LABEL, NOTION_COLORS, schema, type WikiEditor } from './schema';
 import { allPages, norm, refreshTree, showToast, uid } from './store';
 import { PageIcon } from './ui';
@@ -66,6 +67,31 @@ function DuplicateItem({ editor }: { editor: WikiEditor }) {
   return <C.Generic.Menu.Item className="bn-menu-item" onClick={() => { const b = editor.getBlock(block.id); if (b) editor.insertBlocks([strip(b as never) as never], b.id, 'after'); }}>{tr('Duplicar')}</C.Generic.Menu.Item>;
 }
 
+/** Moves the block into a synced block, so it can be shown on other pages too. */
+function SyncItem({ editor, pageId }: { editor: WikiEditor; pageId: string }) {
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => (s ? editor.getBlock(s.blockId) : undefined) }) as { id: string; type: string } | undefined;
+  const C = useComponentsContext()!;
+  if (!block || UNSYNCABLE.has(block.type) || block.type === 'columnList') return null;
+  return <C.Generic.Menu.Item className="bn-menu-item" onClick={async () => {
+    const b = editor.getBlock(block.id); if (!b) return;
+    try { const s = await createSynced(pageId, [b as unknown as Block]); if (editor.getBlock(b.id)) editor.replaceBlocks([b.id], [{ type: 'synced', props: { syncId: s.id } } as never]); }
+    catch (e) { showToast(e instanceof ApiError ? e.message : tr('No se pudo completar la acción.')); }
+  }}>{tr('Sincronizar bloque')}</C.Generic.Menu.Item>;
+}
+const UNSYNCABLE = new Set(['synced', 'database', 'linkedDatabase']);
+
+// Dropping across the edge of a synced block (two editors, one inside the other) makes the outer one delete the synced block, so that drop is refused.
+const editorOf = (t: EventTarget | null) => (t instanceof Element ? t.closest('.bn-editor') : null);
+let dragFrom: Element | null = null, refused = false; // the ⠿ handle is drawn outside its editor, so its menu sets dragFrom itself
+addEventListener('dragstart', (e) => { dragFrom = editorOf(e.target); refused = false; }, true);
+addEventListener('dragend', () => { if (refused) showToast(tr('Para mover algo dentro o fuera de un bloque sincronizado, córtalo y pégalo.')); dragFrom = null; refused = false; }, true);
+for (const type of ['dragover', 'drop']) addEventListener(type, (ev) => {
+  const e = ev as DragEvent, to = editorOf(e.target);
+  refused = !!dragFrom && dragFrom !== to && !!(dragFrom.closest('.n-sync') || to?.closest('.n-sync')); // `to` may be null: a drop beside the page still lands in it
+  if (!refused) { if (type === 'drop') dragFrom = null; return; } // no dragend follows when the drop removes the ⠿ that was dragged
+  e.stopImmediatePropagation(); e.preventDefault(); e.dataTransfer!.dropEffect = 'none'; // the browser then ends the drag without a drop
+}, true);
+
 // Extra Spanish words for the slash menu (BlockNote's own aliases miss "título", "tarea", "código", "separador"…).
 const SLASH_ES: Record<string, string> = {
   heading: 'titulo', heading_2: 'titulo subtitulo', heading_3: 'titulo subtitulo', toggle_heading: 'titulo toggle desplegable', toggle_heading_2: 'titulo toggle desplegable', toggle_heading_3: 'titulo toggle desplegable',
@@ -90,7 +116,7 @@ function pageItems(editor: WikiEditor, query: string): DefaultReactSuggestionIte
   });
 }
 
-export function RichEditor({ initial, editable, pageId, onChange, onEditor, children }: { initial: Block[]; editable: boolean; pageId: string; onChange?: (editor: WikiEditor) => void; onEditor?: (editor: WikiEditor) => void; children?: ReactNode }) {
+export function RichEditor({ initial, editable, pageId, nested, menus, onChange, onEditor, children }: { nested?: string /* id of the synced block this editor is inside of */; menus?: HTMLElement | null /* where a nested editor draws its menus */; initial: Block[]; editable: boolean; pageId: string; onChange?: (editor: WikiEditor) => void; onEditor?: (editor: WikiEditor) => void; children?: ReactNode }) {
   const editor = useCreateBlockNote({
     schema,
     dictionary: { ...DICT, placeholders: { ...DICT.placeholders, default: tr('Escribe algo o \'/\' para comandos') } },
@@ -105,6 +131,8 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
     // markdown-looking text and rich pastes still go through the default handler.
     pasteHandler: ({ event, defaultPasteHandler }) => {
       const dt = event.clipboardData;
+      const sync = !nested && SYNC_CLIP.exec(dt?.getData('text/plain') ?? '')?.[1];
+      if (sync) { insertOrUpdateBlockForSlashMenu(editor, { type: 'synced', props: { syncId: sync } } as never); return true; }
       const plainOnly = !!dt && dt.types.includes('text/plain') && !['text/html', 'blocknote/html', 'text/markdown', 'vscode-editor-data', 'Files'].some((t) => dt.types.includes(t));
       return defaultPasteHandler(plainOnly && /\n/.test(dt.getData('text/plain').trim()) ? { plainTextAsMarkdown: false } : undefined);
     },
@@ -122,7 +150,7 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
   const dbChecked = useRef(new Set<string>());
   const dbBusy = useRef(new Set<string>());
   const ensureOwnDatabases = (ed: WikiEditor) => {
-    if (!editable) return;
+    if (!editable || nested) return;
     const seen = new Set<string>();
     for (const b of ed.document) {
       if (b.type !== 'database') continue;
@@ -145,18 +173,18 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
   // BlockNote keeps toggle open/closed state only in the DOM and the server does not keep block ids,
   // so remember it per page + toggle position in this browser (like Notion). shortcut: inserting a toggle above shifts the saved positions.
   useEffect(() => {
-    const KEY = `kw.toggles.${pageId}`;
+    const KEY = `kw.toggles.${nested ?? pageId}`;
     const read = (): number[] => JSON.parse(localStorage.getItem(KEY) ?? '[]');
     const el = editor.domElement; if (!el) return;
-    const buttons = () => [...el.querySelectorAll<HTMLElement>('.bn-toggle-button')];
+    const buttons = () => [...el.querySelectorAll<HTMLElement>('.bn-toggle-button')].filter((b) => b.closest('.bn-editor') === el); // not the ones of a synced block inside
     const onClick = (e: Event) => {
-      const b = (e.target as Element).closest<HTMLElement>('.bn-toggle-button'); if (!b) return;
+      const b = (e.target as Element).closest<HTMLElement>('.bn-toggle-button'); if (!b || b.closest('.bn-editor') !== el) return;
       setTimeout(() => { const i = buttons().indexOf(b); const set = new Set(read()); if (b.getAttribute('aria-expanded') === 'true') set.add(i); else set.delete(i); localStorage.setItem(KEY, JSON.stringify([...set])); }, 0);
     };
     el.addEventListener('click', onClick);
     const t = setTimeout(() => { const bs = buttons(); for (const i of read()) if (bs[i]?.getAttribute('aria-expanded') === 'false') bs[i].click(); }, 100);
     return () => { clearTimeout(t); el.removeEventListener('click', onClick); };
-  }, [editor, pageId]);
+  }, [editor, pageId, nested]);
   const slashItems = async (query: string) => {
     const items = getDefaultReactSlashMenuItems(editor) as unknown as (DefaultReactSuggestionItem & { group?: string; key?: string })[];
     const basic = items.find((i) => i.key === 'paragraph')?.group ?? tr('Bloques básicos');
@@ -173,8 +201,14 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
     const extra: (DefaultReactSuggestionItem & { group: string; key: string })[] = [
       { key: 'callout', title: tr('Recuadro'), subtext: tr('Destaca un texto con un ícono'), aliases: ['callout', 'recuadro', 'nota', 'aviso'], group: basic, icon: <span>💡</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never) },
       ...[2, 3, 4].map((n) => ({ key: `columns-${n}`, title: tr('{0} columnas', n), subtext: tr('{0} columnas lado a lado', n), aliases: ['columnas', 'columns', 'dos columnas', 'tres columnas', 'cuatro columnas', 'dividir'], group: basic, icon: <span>▥</span>, onItemClick: () => insertColumns(editor, n) })),
+      { key: 'toc', title: tr('Índice'), subtext: tr('Lista de los títulos de la página'), aliases: ['toc', 'table of contents', 'indice', 'contenido', 'tabla de contenido'], group: basic, icon: <span>☰</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'toc' } as never) },
+      { key: 'embed', title: tr('Insertar'), subtext: tr('Video, Figma o Google Docs dentro de la página'), aliases: ['embed', 'insertar', 'video', 'youtube', 'vimeo', 'loom', 'figma', 'google', 'docs', 'drive', 'iframe'], group: basic, icon: <span>▶</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'embed' } as never) },
+      { key: 'synced', title: tr('Bloque sincronizado'), subtext: tr('El mismo contenido en varias páginas'), aliases: ['synced', 'sincronizado', 'sync', 'copia'], group: basic, icon: <span>⇄</span>, onItemClick: async () => {
+        try { const s = await createSynced(pageId, []); insertOrUpdateBlockForSlashMenu(editor, { type: 'synced', props: { syncId: s.id } } as never); } catch (e) { showToast(e instanceof ApiError ? e.message : tr('No se pudo completar la acción.')); }
+      } },
       { key: 'db-table', title: tr('Base de datos: tabla'), subtext: tr('Tabla con propiedades'), aliases: ['database', 'base de datos', 'tabla', 'table'], group: tr('Bases de datos'), icon: <span>▦</span>, onItemClick: mkDb(false) },
       { key: 'db-board', title: tr('Base de datos: tablero'), subtext: tr('Tablero estilo kanban'), aliases: ['database', 'base de datos', 'tablero', 'board', 'kanban'], group: tr('Bases de datos'), icon: <span>▥</span>, onItemClick: mkDb(true) },
+      { key: 'db-linked', title: tr('Vista enlazada de una base'), subtext: tr('La misma base de datos, con sus propias vistas'), aliases: ['linked', 'database', 'base de datos', 'enlazada', 'vista', 'existente'], group: tr('Bases de datos'), icon: <span>↗</span>, onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'linkedDatabase' } as never) },
       { key: 'new-page', title: tr('Página'), subtext: tr('Crea una subpágina aquí'), aliases: ['page', 'pagina', 'subpagina', 'subpágina'], group: tr('Bases de datos'), icon: <span>📄</span>, onItemClick: async () => {
         try {
           const np = await createPage({ parentId: pageId, title: '' });
@@ -185,8 +219,8 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
       { key: 'page-link', title: tr('Enlace a página'), subtext: tr('Menciona otra página de la wiki'), aliases: ['mention', 'mencion', 'enlace', 'link', 'pagina'], group: tr('Bases de datos'), icon: <span>↗</span>, onItemClick: () => editor.getExtension(SuggestionMenu)?.openSuggestionMenu('@', { deleteTriggerCharacter: true }) },
     ];
     const at = items.map((i) => i.group).lastIndexOf(basic);
-    items.splice(at + 1, 0, ...extra.slice(0, 4));
-    return slashFilter([...items, ...extra.slice(4)], query);
+    items.splice(at + 1, 0, ...extra.filter((i) => i.group === basic && !(nested && i.key === 'synced')));
+    return slashFilter([...items, ...extra.filter((i) => i.group !== basic && !(nested && i.key.startsWith('db-')))], query);
   };
 
   // Clicking the blank space under the last block continues writing there (Notion does the same).
@@ -200,24 +234,32 @@ export function RichEditor({ initial, editable, pageId, onChange, onEditor, chil
   };
   return (
     <>
-    <BlockNoteView editor={editor} theme="light" editable={editable} slashMenu={false} sideMenu={false} onChange={() => { onChange?.(editor); ensureOwnDatabases(editor); }}
+    <BlockNoteView editor={editor} portalElements={menus ? { default: menus } : undefined} theme="light" editable={editable} slashMenu={false} sideMenu={false} onChange={() => {
+        const bad: string[] = [];
+        if (nested) editor.forEachBlock((b) => { if (UNSYNCABLE.has(b.type)) bad.push(b.id); return true; });
+        if (bad.length) { editor.removeBlocks(bad); showToast(tr('Un bloque sincronizado no puede contener otro bloque sincronizado ni una base de datos')); return; } // the server refuses them too
+        onChange?.(editor); ensureOwnDatabases(editor);
+      }}
       formattingToolbar={editable} linkToolbar={editable} filePanel={editable} tableHandles={editable}>
       {editable && <>
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems} />
         <SuggestionMenuController triggerCharacter="@" getItems={async (q) => pageItems(editor, q)} />
         <SuggestionMenuController triggerCharacter="[[" getItems={async (q) => pageItems(editor, q)} />
         <SideMenuController sideMenu={(props) => (
+          <div style={{ display: 'contents' }} onDragStart={() => { dragFrom = editor.domElement ?? null; }}>
           <SideMenu {...props} dragHandleMenu={(p) => (
             <DragHandleMenu {...p}>
               <RemoveBlockItem>{tr('Eliminar')}</RemoveBlockItem><DuplicateItem editor={editor} /><TurnIntoItem editor={editor} /><BlockColorsItem>{tr('Colores')}</BlockColorsItem>
-              <CalloutColorItem editor={editor} />
+              <CalloutColorItem editor={editor} />{!nested && <SyncItem editor={editor} pageId={pageId} />}
             </DragHandleMenu>
           )} />
+          </div>
         )} />
       </>}
       {children}
     </BlockNoteView>
-    {editable && <div className="n-tail" onMouseDown={focusEnd} />}
+    {!nested && <div className="n-nested-ui" />}
+    {editable && !nested && <div className="n-tail" onMouseDown={focusEnd} />}
     </>
   );
 }

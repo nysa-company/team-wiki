@@ -48,6 +48,6 @@ export async function createPageWithDb(ctx: BrowserContext, title: string, rowTi
   return { page, db, rows, titleCol };
 }
 
-export const open = async (page: Page, id: string) => { await page.goto(`/p/${id}`); await expect(page.locator('.bn-editor')).toBeVisible(); };
+export const open = async (page: Page, id: string) => { await page.goto(`/p/${id}`); await expect(page.locator('.bn-editor').first()).toBeVisible(); };
 export const saved = (page: Page) => expect(page.locator('.n-status')).toHaveText('Guardado');
 export const editorBox = (page: Page) => page.locator('.bn-editor[contenteditable]').first();

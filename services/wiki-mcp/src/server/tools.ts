@@ -30,7 +30,7 @@ export interface HistoryEntry { changeId: string; time: number; email: string; t
 
 export interface WikiBackend {
   search(q: { query: string; limit: number; actor?: Actor }): Promise<PageRef[]>;
-  readPage(q: { docId: string; actor?: Actor }): Promise<{ docId: string; title: string; markdown: string; properties?: Record<string, string>; children?: PageRef[] }>;
+  readPage(q: { docId: string; actor?: Actor }): Promise<{ docId: string; title: string; markdown: string; properties?: Record<string, string>; children?: PageRef[]; /** text of the synced blocks on the page: not part of the editable markdown */ synced?: { blockId: string; markdown: string }[] }>;
   /** Rows of a database with cells keyed by column name (see wikiapp/db-render.ts viewBase). Optional: only the wiki-app backend has databases. */
   readDatabase?(q: { id: string; filter?: string; limit?: number; from?: number; actor?: Actor }): Promise<unknown>;
   listFolder(q: { path?: string; actor?: Actor }): Promise<{ path: string; folders: string[]; pages: PageRef[] }>;
@@ -49,6 +49,8 @@ export interface WikiBackend {
   editProperties?(q: { docId: string; title?: string; icon?: string; estado?: string; dueno?: string; revisado?: string; actor: Actor }): Promise<WriteDone>;
   trashPage?(q: { docId: string; actor: Actor }): Promise<WriteDone>;
   restorePage?(q: { docId: string; actor: Actor }): Promise<WriteDone>;
+  /** Optional (wiki-app only): a person's comment about a page, or about this connector. Not a wiki write: people who can only read may send it. */
+  sendFeedback?(q: { text: string; docId?: string; tool?: string; actor: Actor }): Promise<void>;
   /** Optional: start-up work (sign in, membership, credential); throws to fail fast. */
   start?(): Promise<void>;
   /** Optional: in-memory readiness for /readyz. */
@@ -148,14 +150,15 @@ export function createMcpServer(deps: ToolDeps): McpServer {
 
   server.registerTool('leer_pagina', {
     title: tr('Leer una página'),
-    description: tr('Devuelve el contenido en markdown de una página de la wiki, por id. Sintaxis: imágenes `![texto](url)`; archivos `[📎 nombre](url)` (🎬 video, 🔊 audio); columnas `:::columnas` con una o más `:::columna` (cada una cierra con `:::`, y el bloque entero también con `:::`; `:::columna 2` da más ancho); lista desplegable `<details><summary>título</summary>` … contenido … `</details>`. Recuadro: `> 📌 texto` (color según el emoji; si es otro, va pegado: `> 💡{amarillo} texto`; colores: normal, gris, cafe, naranja, amarillo, verde, azul, morado, rosa, rojo). Un salto de línea dentro de un bloque es `<br>`. Una base de datos aparece como la línea `Base de datos «título» (id …, N filas)` seguida de una tabla de las primeras 50 filas: es solo de lectura (mantén la sección tal cual al editar; se edita con editar_base/agregar_filas; para todas las filas usa leer_base). Las líneas ⟦bloque <id> <tipo>⟧ son bloques que no se pueden mostrar como texto.'),
+    description: tr('Devuelve el contenido en markdown de una página de la wiki, por id. Sintaxis: imágenes `![texto](url)`; archivos `[📎 nombre](url)` (🎬 video, 🔊 audio); columnas `:::columnas` con una o más `:::columna` (cada una cierra con `:::`, y el bloque entero también con `:::`; `:::columna 2` da más ancho); lista desplegable `<details><summary>título</summary>` … contenido … `</details>`. Recuadro: `> 📌 texto` (color según el emoji; si es otro, va pegado: `> 💡{amarillo} texto`; colores: normal, gris, cafe, naranja, amarillo, verde, azul, morado, rosa, rojo). Un salto de línea dentro de un bloque es `<br>`. Una base de datos aparece como la línea `Base de datos «título» (id …, N filas)` seguida de una tabla de las primeras 50 filas: es solo de lectura (mantén la sección tal cual al editar; se edita con editar_base/agregar_filas; para todas las filas usa leer_base). `[TOC]` en su propia línea es el índice de la página; `[▶️ Insertar](https://…)` en su propia línea muestra un video o documento (YouTube, Vimeo, Loom, Figma, Google Docs/Hojas/Presentaciones/Drive). Las líneas ⟦bloque <id> <tipo>⟧ son bloques que no se pueden mostrar como texto; el contenido de los bloques sincronizados va al final, solo de lectura.'),
     inputSchema: { docId: z.string().min(1).max(100) },
     annotations: read,
   }, async ({ docId }, extra) => {
     const p = await backend.readPage({ docId, actor: actorOf(extra.authInfo) ?? undefined });
     const props = Object.entries(p.properties ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n');
     const kids = p.children?.length ? tr('\n\nSubpáginas (no forman parte del texto editable):\n{0}', p.children.map((c) => `- ${c.title} (id ${c.docId})`).join('\n')) : '';
-    return ok(wrapWiki(`# ${p.title}\n${props ? props + '\n' : ''}\n${p.markdown}${kids}`));
+    const sync = p.synced?.length ? tr('\n\nContenido de los bloques sincronizados (no forma parte del texto editable; se edita en la wiki):\n{0}', p.synced.map((s) => `⟦${s.blockId}⟧\n${s.markdown}`).join('\n\n')) : '';
+    return ok(wrapWiki(`# ${p.title}\n${props ? props + '\n' : ''}\n${p.markdown}${sync}${kids}`));
   });
 
   server.registerTool('leer_base', {
@@ -280,6 +283,20 @@ export function createMcpServer(deps: ToolDeps): McpServer {
     lockKey: `doc:${await backend.docOfChange(a.changeId)}`, // same key as editar_pagina
     exec: () => backend.revert({ changeId: a.changeId, actor }),
   })));
+
+  server.registerTool('enviar_comentario', {
+    title: tr('Enviar un comentario'),
+    description: tr('Avisa a los administradores de la wiki de un problema o una idea: una página equivocada o desactualizada (con docId), o algo que falló o falta en este conector (sin docId; herramienta = cuál). Úsala solo si la persona lo pide o acepta tu propuesta de enviarlo; enséñale antes el texto. No incluyas contraseñas ni datos de clientes. No cambia ninguna página.'),
+    inputSchema: { texto: z.string().trim().min(1).max(2000), docId: z.string().min(1).max(100).optional(), herramienta: z.string().max(60).optional() },
+    annotations: w,
+  }, async ({ texto, docId, herramienta }, extra) => {
+    const actor = actorOf(extra.authInfo);
+    if (!actor) return err(tr('No autenticado.'));
+    try {
+      await need('sendFeedback')({ text: texto, docId, tool: herramienta, actor }); // the wiki limits how many per hour
+      return ok(tr('Comentario enviado a los administradores de la wiki.'));
+    } catch (e) { return err(tr('No se pudo enviar: {0}', e instanceof Error ? e.message : tr('error desconocido'))); }
+  });
 
   registerDatabaseTools(server, { write, backend });
 

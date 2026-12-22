@@ -9,6 +9,7 @@ import type { AuthDeps } from './auth/session.ts';
 import type { Lang } from '../../shared/i18n.ts';
 import type { Config } from './config.ts';
 import { createStore } from './store.ts';
+import { EMBED_HOSTS } from '../../shared/embed.ts';
 import { isLang, lang, setLangSource, tr } from '../../shared/i18n.ts';
 
 export interface AppDeps { config: Config; pool: Pool; fetch?: typeof fetch; now?: AuthDeps['now']; verifier?: AuthDeps['verifier'] }
@@ -16,7 +17,7 @@ export interface AppDeps { config: Config; pool: Pool; fetch?: typeof fetch; now
 const requestLang = new AsyncLocalStorage<Lang>();
 setLangSource(() => requestLang.getStore() ?? 'es');
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'";
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; frame-src " + EMBED_HOSTS.map((h) => `https://${h}`).join(' ');
 
 export function createApp(deps: AppDeps): express.Express {
   const { config: cfg } = deps;

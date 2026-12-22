@@ -71,7 +71,7 @@ test('t-b) list view: compact rows with the chosen properties, opens the peek, n
   await l.locator('[data-card]').nth(1).click();
   await expect(page.getByLabel('Título de la fila')).toHaveValue('Dos');
   await page.getByRole('button', { name: 'Cerrar vista rápida' }).click();
-  await grid.getByRole('button', { name: /Nuevo/ }).click();
+  await grid.getByRole('button', { name: '＋ Nuevo' }).click();
   await expect(page.getByTestId('peek')).toBeVisible();
   await expect.poll(async () => (await apiGet<Database>(context, `/api/databases/${db.id}`)).rows.length).toBe(3);
 });

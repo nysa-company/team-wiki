@@ -22,7 +22,7 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 
 > Writes are **off by default**. Set `WRITES_ENABLED=true` on `wiki-mcp` to allow them; without it every write tool returns "writes are disabled". Reads always work.
 
-## The 18 tools
+## The 19 tools
 
 "Who" means beyond being signed in. Every tool also respects the person's page access: a page they cannot see does not exist for the agent.
 
@@ -41,10 +41,11 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 | `papelera` | Send a page to the trash (not permanent) | write + edit access |
 | `restaurar_pagina` | Take a page out of the trash | write + edit access |
 | `crear_base` | Create a database (columns, up to 100 initial rows) inside a page | write + edit access |
-| `editar_base` | Add/rename/remove columns, add select options, change the view type | write + edit access |
+| `editar_base` | Add/rename/remove columns, add select options, change the view type (table, board, gallery, list, calendar) | write + edit access |
 | `agregar_filas` | Add up to 100 rows (all or nothing) | write + edit access |
 | `editar_filas` | Change cells of existing rows | write + edit access |
 | `borrar_filas` | Move rows to the trash | write + edit access |
+| `enviar_comentario` | Tell the wiki's admins about a wrong page or a problem with the connector. The agent shows the text and asks first; 20 per person per hour | anyone, even with view access only |
 | `revertir` | Undo a logged change (restores the earlier state, including title and properties) | **MCP admins only** (`ADMIN_EMAILS` of `wiki-mcp`) |
 
 "Write permission" is the `wiki:write` scope, granted on the consent page. Database cells are addressed by **column name**; formulas cannot be written.
@@ -63,6 +64,10 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 | Page mention | `[title](wiki:<pageId>)` |
 | Line break inside a block | `<br>` |
 | Database | A line `Base de datos «title» (id …, N filas)` followed by a **read-only** table of the first 50 rows. Edit it with the database tools; use `leer_base` for all rows |
+| Table of contents | `[TOC]` on its own line |
+| Embed | `[▶️ Insertar](https://…)` on its own line |
+| Synced block | A `⟦bloque …⟧` placeholder; its content is listed after the page, read-only |
+| Linked view of a database | A `⟦bloque …⟧` placeholder with the database id; read it with `leer_base` |
 | Anything else (e.g. underlined or colored text, unusual blocks) | `⟦bloque <id> <type>⟧` placeholder |
 
 When editing, the agent sends the full markdown back. Untouched blocks keep their original data (ids, colors); `⟦bloque …⟧` lines and database sections must stay in place, and deleting one deletes that block. A new external `![](https://…)` image is downloaded into the wiki.

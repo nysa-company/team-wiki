@@ -28,6 +28,7 @@ const COLOR_TAG = /^\{([a-z]+)\}\s*/;
 const LIST_RE = /^(\s*)([-*]|\d+\.)\s+(?:\[( |x)\]\s+)?(.*)$/;
 const TABLE_SEP = /^\|[\s:|-]+\|$/;
 const EMOJI_RE = /^(\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?(?:‍\p{Extended_Pictographic}️?)*)\s*/u;
+const EMBED_RE = /^\[▶\uFE0F? ?Insertar\]\((https:\/\/[^)\s]+)\)$/;
 const PH_RE = /^⟦bloque\s+([^\s⟧]+)(?:\s[^⟧]*)?⟧$/;
 const INLINE_RE = /\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]]*)\]\(([^)\s]+)\)|`([^`]+)`|\*([^*]+)\*/g;
 
@@ -180,6 +181,8 @@ export function parseBlocks(md: string): Parsed[] {
     if (addItem(out as Block[], stack, L)) { i++; continue; }
     stack.length = 0;
     if (T === '&nbsp;') (out.push(mk('paragraph', {}, [])), i++);
+    else if (T === '[TOC]') (out.push(mk('toc', {})), i++);
+    else if ((m = T.match(EMBED_RE))) (out.push(mk('embed', { url: m[1] })), i++);
     else if ((m = T.match(PH_RE))) (out.push({ ph: m[1] }), i++);
     else if ((m = T.match(/^```(.*)$/))) {
       const code: string[] = [];
@@ -288,6 +291,8 @@ function renderBlock(b: Block, depth: number, titleOf: TitleOf): string[] {
     case 'heading': noKids(); return [`${'#'.repeat(Number(b.props?.level) || 1)} ${inline()}`];
     case 'quote': noKids(); return [`> ${inline()}`];
     case 'divider': noKids(); return ['---'];
+    case 'toc': noKids(); return ['[TOC]'];
+    case 'embed': noKids(); return [`[▶️ Insertar](${b.props?.url})`];
     case 'bulletListItem': case 'numberedListItem': case 'checkListItem': {
       const mark = b.type === 'numberedListItem' ? '1.' : b.type === 'checkListItem' ? `- [${b.props?.checked ? 'x' : ' '}]` : '-';
       for (const k of kids) if (!/ListItem$/.test(k.type) || k.type === 'toggleListItem') throw new Unrepresentable();
@@ -341,6 +346,7 @@ function renderBlock(b: Block, depth: number, titleOf: TitleOf): string[] {
 const TIPOS: Record<string, string> = {
   image: 'imagen', file: 'archivo', video: 'video', audio: 'audio', columnList: 'columnas', database: 'base de datos', toggleListItem: 'lista desplegable', callout: 'aviso', table: 'tabla',
   codeBlock: 'código', divider: 'separador', paragraph: 'texto con formato', heading: 'texto con formato', quote: 'texto con formato',
+  toc: 'índice', embed: 'contenido insertado', synced: 'bloque sincronizado', linkedDatabase: 'vista de una base',
   bulletListItem: 'lista', numberedListItem: 'lista', checkListItem: 'lista',
 };
 
@@ -367,7 +373,7 @@ export function chunksOf(content: Block[], titleOf?: (id: string) => string | un
       const back = parseBlocks(lines.join('\n'));
       if (back.length === 1 && !isPh(back[0]) && !isDb(back[0]) && sig(back[0]) === sig(block)) text = lines.join('\n');
     } catch (e) { if (!(e instanceof Unrepresentable)) throw e; }
-    if (text === null) return { id, key: `PH:${id}`, text: `⟦bloque ${id} ${TIPOS[block.type] ?? 'bloque desconocido'}⟧`, ph: true, iso: false, weight: PH_WEIGHT, block };
+    if (text === null) return { id, key: `PH:${id}`, text: `⟦bloque ${id} ${TIPOS[block.type] ?? 'bloque desconocido'}${block.type === 'linkedDatabase' && /^[\w-]+$/.test(block.props?.databaseId ?? '') ? ` (id ${block.props!.databaseId}: leer_base)` : ''}⟧`, ph: true, iso: false, weight: PH_WEIGHT, block };
     return { id, key: sig(block), text, ph: false, iso: ISO.has(block.type), weight: Math.max(1, text.length), block };
   });
 }

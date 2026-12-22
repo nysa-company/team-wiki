@@ -21,6 +21,7 @@ export function Peek({ db, row, api, ctx, readOnly, onClose }: { db: Database; r
       <aside className="n-peek" role="dialog" aria-label={tr('Vista rápida de la fila')} data-testid="peek">
         <div className="n-peek-bar"><button className="n-iconbtn" aria-label={tr('Cerrar vista rápida')} onClick={onClose}>»</button></div>
         <div className="n-peek-body">
+          {db.templates.some((t) => t.id === row.id) && <div className="n-peek-tpl">{tr('Estás editando una plantilla: las filas que crees con ella empiezan así.')}</div>}
           {(row.icon || !readOnly) && <button ref={iconBtn} className="n-peek-icon" disabled={readOnly} aria-label={row.icon ? tr('Cambiar ícono') : tr('Agregar ícono')} onClick={() => setPick(true)}>{row.icon || <span className="n-ghost">{tr('☺ Agregar ícono')}</span>}</button>}
           {pick && <EmojiPicker anchor={iconBtn.current} canRemove={!!row.icon} onClose={() => setPick(false)} onPick={(e) => api.setRowIcon(row.id, e)} />}
           {readOnly ? <h2 className="n-peek-title">{String(row.cells[titleCol.id] ?? '') || tr('Sin título')}</h2> : <input className="n-peek-title" aria-label={tr('Título de la fila')} placeholder={tr('Sin título')} value={String(row.cells[titleCol.id] ?? '')} onChange={(e) => api.setCell(row.id, titleCol.id, e.target.value)} />}

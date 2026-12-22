@@ -1,4 +1,4 @@
-import type { Access, Group, Database, DatabaseSummary, Member, Page, PageAccess, Row, Settings, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
+import type { Access, Block, Crumb, Feedback, Group, Database, DatabaseSummary, Member, Page, PageAccess, Row, Settings, SyncedBlock, TrashItem, TreeItem, VersionDetail, VersionInfo } from '../../shared/contract.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -41,7 +41,8 @@ export const getTree = () => api<TreeItem[]>('GET', '/api/tree');
 export const getPage = (id: string) => api<Page>('GET', `/api/pages/${id}`);
 export const createPage = (b: { parentId: string | null; title?: string; icon?: string }) => api<Page>('POST', '/api/pages', b);
 export const deletePage = (id: string) => api<{ ok: true }>('DELETE', `/api/pages/${id}`);
-export const searchPages = (q: string) => api<{ id: string; title: string; icon: string; path: string; snippet: string; rowId?: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`);
+/** done: the person finished typing; a search without results is then counted for the admins */
+export const searchPages = (q: string, done = false) => api<{ id: string; title: string; icon: string; path: string; snippet: string; rowId?: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}${done ? '&done=1' : ''}`);
 export const listDatabases = () => api<DatabaseSummary[]>('GET', '/api/databases');
 export const getDatabase = (id: string) => api<Database>('GET', `/api/databases/${id}`);
 export const createDatabase = (pageId: string) => api<Database>('POST', '/api/databases', { pageId });
@@ -49,7 +50,7 @@ export const duplicateDatabase = (id: string, pageId: string) => api<Database>('
 // Database writes never redirect to the login (that drops the edit): callers keep the change and retry on 401, like page saves.
 const W = { noLoginRedirect: true };
 export const patchDatabase = (id: string, b: object, keepalive?: boolean) => api<Database>('PATCH', `/api/databases/${id}`, b, { keepalive, ...W });
-export const createRow = (dbId: string, b: { cells?: Row['cells']; afterId?: string | null }) => api<Row>('POST', `/api/databases/${dbId}/rows`, b, W);
+export const createRow = (dbId: string, b: { cells?: Row['cells']; afterId?: string | null; templateId?: string; template?: boolean }) => api<Row>('POST', `/api/databases/${dbId}/rows`, b, W);
 export const patchRow = (id: string, b: object, keepalive?: boolean) => api<Row>('PATCH', `/api/rows/${id}`, b, { keepalive, ...W });
 export const moveRow = (id: string, afterId: string | null) => api<{ ok: true }>('POST', `/api/rows/${id}/move`, { afterId }, W);
 export const deleteRow = (id: string) => api<{ ok: true }>('DELETE', `/api/rows/${id}`, undefined, W);
@@ -80,3 +81,15 @@ export const deleteGroup = (id: string) => api<{ ok: true }>('DELETE', `/api/gro
 export const getDefaultAccess = () => api<Access>('GET', '/api/access/default');
 export const putDefaultAccess = (a: Access) => api<Access>('PUT', '/api/access/default', a);
 export const movePage = (id: string, parentId: string | null, afterId: string | null) => api<{ ok: true }>('POST', `/api/pages/${id}/move`, { parentId, afterId });
+
+export const createRows = (dbId: string, rows: Row['cells'][]) => api<{ ids: string[] }>('POST', `/api/databases/${dbId}/rows/bulk`, { rows }, W);
+export const deleteRows = (dbId: string, ids: string[]) => api<{ ok: true }>('POST', `/api/databases/${dbId}/rows/delete`, { ids }, W);
+export const getTemplates = () => api<Crumb[]>('GET', '/api/templates');
+export const applyTemplate = (id: string, templateId: string) => api<Page>('POST', `/api/pages/${id}/apply-template`, { templateId });
+export const duplicatePage = (id: string) => api<Page>('POST', `/api/pages/${id}/duplicate`);
+export const setPageOptions = (id: string, b: { template?: boolean; fullWidth?: boolean }) => api<Page>('PUT', `/api/pages/${id}/options`, b);
+export const getSynced = (id: string) => api<SyncedBlock>('GET', `/api/synced/${encodeURIComponent(id)}`);
+export const createSynced = (pageId: string, content: Block[]) => api<SyncedBlock>('POST', '/api/synced', { pageId, content });
+export const patchSynced = (id: string, b: object, keepalive?: boolean) => api<SyncedBlock>('PATCH', `/api/synced/${encodeURIComponent(id)}`, b, { keepalive, ...W });
+export const getFeedback = (pageId?: string) => api<Feedback[]>('GET', `/api/feedback${pageId ? `?pageId=${encodeURIComponent(pageId)}` : ''}`);
+export const resolveFeedback = (id: number, resolved: boolean) => api<{ ok: true }>('PATCH', `/api/feedback/${id}`, { resolved });

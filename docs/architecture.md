@@ -31,8 +31,11 @@ Defined in `server/src/db/schema.sql` and `shared/contract.ts`.
 
 - `pages`: tree via `parent_id` and `sort`; `content` is BlockNote JSON; `props` (Estado, Dueño, Revisado…); `access` (jsonb or null); `locked`; soft delete with `deleted_at`; `version` for optimistic concurrency; `search_text`.
 - `page_versions`: earlier states of a page (history).
+- `pages.template` and `pages.full_width` are options: changing them does not touch `version`. Templates of a database are `db_rows` with `template = true`, never listed among its rows.
 - `databases` (columns and views as JSON) and `db_rows` (cells by column id, optional page body, soft delete).
 - `files`: bytes in `bytea`, with name and content type.
+- `synced_blocks`: content shared by several pages; owned by one page, whose access applies. Its text is indexed only on that page.
+- `feedback`: comments from agents and searches without results.
 - `groups`, `group_members`, `members` (admins), `access_log`, `app_meta`.
 
 Every update sends the version it was based on. A stale version gets `409` with the current object; nothing is overwritten silently.

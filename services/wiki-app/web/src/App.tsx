@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import type { Crumb } from '../../shared/contract.ts';
-import { ApiError, movePage, createPage, deletePage, getMe, getTree, putSettings, searchPages } from './api';
-import { MembersModal, SharePopover } from './Access';
+import { ApiError, duplicatePage, movePage, createPage, deletePage, getMe, getTree, putSettings, searchPages } from './api';
+import { MembersModal, PageComments, SharePopover } from './Access';
 import { HistoryPanel } from './History';
 import { PageView } from './PageView';
 import { TrashPopover } from './Trash';
 import { SearchPage } from './SearchPage';
-import { ChromeCtx, MeCtx, isRestricted, norm, ancestorsOf, lookupPage, navigateTo, parentIdOf, flushAll, refreshTree, siblingsOf, showToast, setMeReloader, refreshMe, setNavigator, setTree, useTree, type Me, type SaveStatus } from './store';
+import { ChromeCtx, MeCtx, isRestricted, norm, ancestorsOf, lookupPage, navigateTo, parentIdOf, flushAll, refreshTree, siblingsOf, showToast, setMeReloader, refreshMe, setNavigator, setTree, useTree, type Me, type PageMenu, type SaveStatus } from './store';
 import { HomeIcon, Marked, PageIcon, Popover, SearchIcon, Toast, TrashIcon, GearIcon, GlobeIcon, LockIcon } from './ui';
 import type { TreeItem } from '../../shared/contract.ts';
 import { LANGS, lang, tr } from '../../shared/i18n.ts';
@@ -39,6 +39,8 @@ function Shell() {
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [pageNonce, setPageNonce] = useState(0);
   const [moreMenu, setMoreMenu] = useState(false);
+  const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
+  const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const moreBtn = useRef<HTMLButtonElement>(null);
@@ -64,8 +66,9 @@ function Shell() {
     if (window.matchMedia('(max-width: 820px)').matches) setMobileOpen((v) => !v);
     else setCollapsed((v) => { localStorage.setItem('kw.collapsed', v ? '0' : '1'); return !v; });
   };
-  const chrome = useMemo(() => ({ ...crumbs, status, setStatus, setCrumbs: (c: Crumb[], title: string, icon: string) => setCrumbsState({ crumbs: c, title, icon }) }), [crumbs, status]);
+  const chrome = useMemo(() => ({ ...crumbs, status, setStatus, setPageMenu, setCrumbs: (c: Crumb[], title: string, icon: string) => setCrumbsState({ crumbs: c, title, icon }) }), [crumbs, status]);
   const me = useContext_Me();
+  const option = (k: 'template' | 'fullWidth', label: string) => pageMenu?.editable && <button className="n-menu-item" role="menuitemcheckbox" aria-checked={pageMenu[k]} onClick={() => { setMoreMenu(false); pageMenu.toggle(k); }}><span>{label}</span>{pageMenu[k] && <span>✓</span>}</button>;
   /** Choose the current page as home or archive; choosing it again clears it. */
   const setSpecial = async (k: 'homePageId' | 'archivePageId') => {
     setMoreMenu(false);
@@ -106,6 +109,12 @@ function Shell() {
             {shareOpen && <SharePopover pageId={curPageId} hasParent={chrome.crumbs.length > 0} anchor={shareBtn.current} onClose={() => setShareOpen(false)} onChanged={() => { void flushAll().then(() => setPageNonce((n) => n + 1)); }} />}
             {moreMenu && <Popover anchor={moreBtn.current} onClose={() => setMoreMenu(false)} className="n-menu" align="right">
               <button className="n-menu-item" onClick={() => { setMoreMenu(false); setHistoryFor(curPageId); }}>{tr('Historial de versiones')}</button>
+              {pageMenu?.editable && <>
+                {option('fullWidth', tr('Ancho completo'))}
+                {option('template', tr('Usar como plantilla'))}
+                <button className="n-menu-item" onClick={() => { setMoreMenu(false); void duplicate(curPageId); }}>{tr('Duplicar página')}</button>
+                <button className="n-menu-item" onClick={() => { setMoreMenu(false); setCommentsFor(curPageId); }}>{tr('Comentarios del conector')}</button>
+              </>}
               {me.isAdmin && <>
                 <button className="n-menu-item" onClick={() => void setSpecial('homePageId')}>{me.settings.homePageId === curPageId ? tr('✓ Página de inicio') : tr('Usar como página de inicio')}</button>
                 <button className="n-menu-item" onClick={() => void setSpecial('archivePageId')}>{me.settings.archivePageId === curPageId ? tr('✓ Archivo (sale al final en la búsqueda)') : tr('Usar como archivo')}</button>
@@ -123,12 +132,19 @@ function Shell() {
           </main>
         </div>
         {historyFor && <HistoryPanel pageId={historyFor} onClose={() => setHistoryFor(null)} onRestored={() => { setHistoryFor(null); setPageNonce((n) => n + 1); void refreshTree(); }} />}
+        {commentsFor && <PageComments pageId={commentsFor} onClose={() => setCommentsFor(null)} />}
         {membersOpen && <MembersModal onClose={() => setMembersOpen(false)} />}
         {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} />}
         <Toast />
       </div>
     </ChromeCtx.Provider>
   );
+}
+
+/** Copies the page with its subpages next to the original and opens the copy. */
+async function duplicate(id: string) {
+  try { await flushAll(); const p = await duplicatePage(id); await refreshTree(); navigateTo(`/p/${p.id}`); }
+  catch (e) { showToast(e instanceof ApiError ? e.message : tr('No se pudo duplicar la página.')); }
 }
 
 const SIDE = { min: 200, max: 480, base: 240, key: 'kw.sideWidth' };
@@ -276,6 +292,7 @@ function TreeRow({ item, depth, exp, toggle, curId, onAdd, onTrash }: { item: Tr
         </span>}
         {menu && <Popover anchor={mbtn.current} onClose={() => setMenu(false)} className="n-menu">
           <button className="n-menu-item" onClick={() => { setMenu(false); onAdd(item.id); }}>{tr('Nueva subpágina')}</button>
+          <button className="n-menu-item" onClick={() => { setMenu(false); void duplicate(item.id); }}>{tr('Duplicar página')}</button>
           <button className="n-menu-item" onClick={() => { setMenu(false); onTrash(item.id); }}>{tr('Mover a la papelera')}</button>
         </Popover>}
       </div>

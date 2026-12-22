@@ -55,6 +55,7 @@ export function createFakeBackend(opts: { delayMs?: number } = {}): WikiBackend 
     async editProperties(q) { calls.push(`editProperties:${q.estado ?? ''}`); return { kind: 'done', docId: q.docId, title: pages.get(q.docId)?.title ?? '', summary: 'propiedades actualizadas', beforeRef: 'page:{"k":"props","title":"","icon":"","props":{}}' }; },
     async trashPage(q) { calls.push('trashPage'); return { kind: 'done', docId: q.docId, title: pages.get(q.docId)?.title ?? '', summary: 'a la papelera', beforeRef: 'page:{"k":"trash"}' }; },
     async restorePage(q) { calls.push('restorePage'); return { kind: 'done', docId: q.docId, title: pages.get(q.docId)?.title ?? '', summary: 'restaurada', beforeRef: 'page:{"k":"restore"}' }; },
+    async sendFeedback(q) { calls.push(`sendFeedback:${q.docId ?? q.tool ?? ''}:${q.text}`); },
     async history({ docId, limit }) {
       return log.filter((e) => !docId || e.docId === docId).slice(-limit).reverse();
     },

@@ -5,7 +5,7 @@ import type { Auth } from './auth/session.ts';
 import { sameSecret } from './auth/session.ts';
 import { HttpError } from './errors.ts';
 import type { DatabaseUpdate, PageUpdate, RowUpdate, Store, Viewer } from './store.ts';
-import type { Access, Group, Member, Role } from '../../shared/contract.ts';
+import type { Access, Block, Group, Member, Role } from '../../shared/contract.ts';
 import { LABEL_KEYS } from '../../shared/contract.ts';
 import { atLeast, cleanAccess, levelIn } from './access.ts';
 import { tr } from '../../shared/i18n.ts';
@@ -21,8 +21,8 @@ const Column = z.object({
 });
 const Columns = z.array(Column).min(1).refine((c) => c[0].type === 'title' && c.filter((x) => x.type === 'title').length === 1, 'Debe haber una sola columna de título, la primera');
 const View = z.object({
-  id: z.string().min(1), name: z.string().max(200), type: z.enum(['table', 'board', 'gallery', 'list']),
-  groupBy: z.string().optional(), hidden: z.array(z.string()).optional(),
+  id: z.string().min(1), name: z.string().max(200), type: z.enum(['table', 'board', 'gallery', 'list', 'calendar']),
+  groupBy: z.string().optional(), dateBy: z.string().optional(), calc: z.record(z.string(), z.string().max(20)).optional(), hidden: z.array(z.string()).optional(),
   sort: z.array(z.object({ columnId: z.string(), dir: z.enum(['asc', 'desc']) })).optional(),
   filter: z.array(z.object({ columnId: z.string(), op: z.enum(['contains', 'is', 'isEmpty', 'isNotEmpty']), value: z.string().optional() })).optional(),
 });
@@ -34,8 +34,16 @@ const S = {
   pagePatch: z.object({ version: Version, title: z.string().max(500).optional(), icon: z.string().max(32).optional(), props: z.record(z.string(), z.string()).optional(), content: Blocks.optional() }),
   pageMove: z.object({ parentId: z.string().nullable(), afterId: After }),
   dbCreate: z.object({ pageId: z.string().min(1) }),
-  dbPatch: z.object({ version: Version, title: z.string().max(500).optional(), columns: Columns.optional(), views: z.array(View).min(1).optional() }),
-  rowCreate: z.object({ cells: Cells.optional(), afterId: After }),
+  dbPatch: z.object({ version: Version, title: z.string().max(500).optional(), columns: Columns.optional(), views: z.array(View).min(1).optional(), defaultTemplate: z.string().max(100).nullable().optional() }),
+  rowCreate: z.object({ cells: Cells.optional(), afterId: After, templateId: z.string().max(100).optional(), template: z.boolean().optional() }),
+  rowsCreate: z.object({ rows: z.array(Cells).min(1).max(2000) }),
+  rowsDelete: z.object({ ids: z.array(z.string()).max(2000) }),
+  pageOptions: z.object({ template: z.boolean().optional(), fullWidth: z.boolean().optional() }),
+  applyTemplate: z.object({ templateId: z.string().min(1).max(100) }),
+  syncedCreate: z.object({ pageId: z.string().min(1), content: Blocks }),
+  syncedPatch: z.object({ version: Version, content: Blocks }),
+  feedback: z.object({ kind: z.enum(['page', 'connector']), pageId: z.string().min(1).max(100).optional(), tool: z.string().max(60).optional(), text: z.string().trim().min(1).max(2000) }).refine((f) => f.kind !== 'page' || !!f.pageId, { path: ['pageId'] }),
+  feedbackPatch: z.object({ resolved: z.boolean() }),
   rowPatch: z.object({ version: Version, cells: Cells.optional(), icon: z.string().max(32).optional(), content: Blocks.optional() }),
   access: z.object({ access: z.unknown() }),
   groupCreate: z.object({ name: z.string().trim().min(1).max(80) }),
@@ -121,7 +129,27 @@ export function createApiRouter(d: ApiDeps): express.Router {
   // ── identity / tree / search
   r.get('/me', async (_req, res) => { const v = viewer(res); res.json({ email: v.email, role: v.role, canEdit: v.canEdit, isAdmin: v.isAdmin, homePageId: await store.homePageId(v), orgName: cfg.orgName, domain: cfg.allowedDomain, settings: await settingsFor(v) }); });
   r.get('/tree', async (_req, res) => res.json(await store.tree(viewer(res))));
-  r.get('/search', async (req, res) => res.json(await store.search(typeof req.query.q === 'string' ? req.query.q : '', viewer(res))));
+  r.get('/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const hits = await store.search(q, viewer(res));
+    // finished searches only (the connector and the results page), not every keystroke of the search box
+    if (!hits.length && (res.locals.service || req.query.done === '1')) await store.logEmptySearch(q);
+    res.json(hits);
+  });
+
+  // ── comments sent from the connector, and searches without results
+  r.post('/feedback', async (req, res) => { await store.addFeedback(parse(S.feedback, req.body), viewer(res)); res.json({ ok: true }); });
+  r.get('/feedback', async (req, res) => {
+    const pageId = typeof req.query.pageId === 'string' && req.query.pageId ? req.query.pageId : null;
+    if (!pageId) asAdmin(res);
+    res.json(await store.listFeedback(pageId, viewer(res)));
+  });
+  r.patch('/feedback/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id)) throw new HttpError(400, 'bad_request', tr('Datos inválidos{0}', ''));
+    await store.resolveFeedback(id, parse(S.feedbackPatch, req.body).resolved, viewer(res));
+    res.json({ ok: true });
+  });
 
   // ── members and page access (admins)
   r.get('/members', async (_req, res) => {
@@ -188,6 +216,16 @@ export function createApiRouter(d: ApiDeps): express.Router {
   r.get('/trash', async (_req, res) => res.json(await store.trash(viewer(res))));
   r.post('/pages/:id/restore', async (req, res) => { await store.restorePage(req.params.id, viewer(res)); res.json({ ok: true }); });
 
+  r.get('/templates', async (_req, res) => res.json(await store.listTemplates(viewer(res))));
+  r.put('/pages/:id/options', async (req, res) => res.json(await store.setPageOptions(req.params.id, parse(S.pageOptions, req.body), viewer(res))));
+  r.post('/pages/:id/duplicate', async (req, res) => res.json(await store.duplicatePage(req.params.id, viewer(res))));
+  r.post('/pages/:id/apply-template', async (req, res) => res.json(await store.applyTemplate(req.params.id, parse(S.applyTemplate, req.body).templateId, viewer(res))));
+
+  // ── synced blocks
+  r.post('/synced', async (req, res) => { const b = parse(S.syncedCreate, req.body); res.json(await store.createSynced(b.pageId, b.content as Block[], viewer(res))); });
+  r.get('/synced/:id', async (req, res) => res.json(await store.getSynced(req.params.id, viewer(res))));
+  r.patch('/synced/:id', async (req, res) => res.json(await store.patchSynced(req.params.id, parse(S.syncedPatch, req.body) as { version: number; content: Block[] }, viewer(res))));
+
   // ── databases
   r.get('/databases/:id', async (req, res) => {
     const d = await store.getDatabase(req.params.id, viewer(res));
@@ -198,6 +236,8 @@ export function createApiRouter(d: ApiDeps): express.Router {
   r.post('/databases/:id/duplicate', async (req, res) => res.json(await store.duplicateDatabase(req.params.id, parse(S.dbCreate, req.body).pageId, viewer(res))));
   r.patch('/databases/:id', async (req, res) => res.json(await store.patchDatabase(req.params.id, parse(S.dbPatch, req.body) as DatabaseUpdate, viewer(res))));
   r.post('/databases/:id/rows', async (req, res) => res.json(await store.createRow(req.params.id, parse(S.rowCreate, req.body), viewer(res))));
+  r.post('/databases/:id/rows/bulk', async (req, res) => res.json({ ids: await store.createRows(req.params.id, parse(S.rowsCreate, req.body).rows, viewer(res)) }));
+  r.post('/databases/:id/rows/delete', async (req, res) => { await store.deleteRows(req.params.id, parse(S.rowsDelete, req.body).ids, viewer(res)); res.json({ ok: true }); });
   r.patch('/rows/:id', async (req, res) => res.json(await store.patchRow(req.params.id, parse(S.rowPatch, req.body) as RowUpdate, viewer(res))));
   r.post('/rows/:id/move', async (req, res) => { await store.moveRow(req.params.id, parse(S.rowMove, req.body).afterId, viewer(res)); res.json({ ok: true }); });
   r.delete('/rows/:id', async (req, res) => { await store.deleteRow(req.params.id, viewer(res)); res.json({ ok: true }); });

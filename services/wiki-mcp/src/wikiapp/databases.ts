@@ -13,12 +13,12 @@ export const COLUMN_TYPES = {
   titulo: 'title', texto: 'text', numero: 'number', seleccion: 'select', multiseleccion: 'multiSelect', fecha: 'date', casilla: 'checkbox',
   url: 'url', persona: 'person', correo: 'email', telefono: 'phone', archivos: 'files', relacion: 'relation', formula: 'formula',
 } as const;
-export const VIEW_TYPES = { tabla: 'table', tablero: 'board', galeria: 'gallery', lista: 'list' } as const;
+export const VIEW_TYPES = { tabla: 'table', tablero: 'board', galeria: 'gallery', lista: 'list', calendario: 'calendar' } as const;
 const COLORS = ['gray', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink'];
 
 export interface Opt { id: string; value: string; color: string }
 export interface Col { id: string; name: string; type: string; options?: Opt[]; [k: string]: unknown }
-export interface View { id: string; name: string; type: string; groupBy?: string; [k: string]: unknown }
+export interface View { id: string; name: string; type: string; groupBy?: string; dateBy?: string; [k: string]: unknown }
 export interface Row { id: string; cells: Record<string, unknown>; version: number }
 export interface Db { id: string; pageId: string; title: string; columns: Col[]; views: View[]; rows: Row[]; version: number; readOnly: boolean }
 type Cell = string | string[] | number | boolean | null;
@@ -30,7 +30,7 @@ export interface Changes {
   renombrarColumnas?: { de: string; a: string }[];
   quitarColumnas?: string[];
   opciones?: { columna: string; agregar?: string[]; renombrar?: { de: string; a: string }[] }[];
-  vista?: { tipo: keyof typeof VIEW_TYPES; agruparPor?: string };
+  vista?: { tipo: keyof typeof VIEW_TYPES; agruparPor?: string; fecha?: string };
 }
 
 /** What `revertir` needs to undo one database write. */
@@ -214,6 +214,8 @@ export class DatabaseOps implements DatabaseBackend {
         cols.splice(cols.indexOf(col), 1);
         for (const v of views) { // views must not point at a removed column
           if (v.groupBy === col.id) delete v.groupBy;
+          if (v.dateBy === col.id) delete v.dateBy;
+          if (v.calc) delete (v.calc as Record<string, unknown>)[col.id];
           if (Array.isArray(v.hidden)) v.hidden = (v.hidden as string[]).filter((x) => x !== col.id);
           if (Array.isArray(v.sort)) v.sort = (v.sort as { columnId: string }[]).filter((x) => x.columnId !== col.id);
           if (Array.isArray(v.filter)) v.filter = (v.filter as { columnId: string }[]).filter((x) => x.columnId !== col.id);
@@ -243,8 +245,8 @@ export class DatabaseOps implements DatabaseBackend {
         v.type = VIEW_TYPES[c.vista.tipo];
         if (!v.type) throw new Error(tr('Vista desconocida: "{0}". Vistas: {1}.', c.vista.tipo, list(Object.keys(VIEW_TYPES))));
         // the first view is the one shown: keep its default name in step with its type ("Tabla" that shows a list misleads)
-        const DEFAULTS = ['Tabla', 'Tablero', 'Galería', 'Lista', 'Table', 'Board', 'Gallery', 'List'];
-        const LABEL: Record<string, string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista') };
+        const DEFAULTS = ['Tabla', 'Tablero', 'Galería', 'Lista', 'Calendario', 'Table', 'Board', 'Gallery', 'List', 'Calendar'];
+        const LABEL: Record<string, string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista'), calendar: tr('Calendario') };
         if (!v.name || DEFAULTS.includes(v.name)) v.name = LABEL[v.type];
         if (c.vista.agruparPor) {
           const g = findCol({ columns: cols }, c.vista.agruparPor);
@@ -254,6 +256,15 @@ export class DatabaseOps implements DatabaseBackend {
           const g = cols.find((x) => x.type === 'select');
           if (!g) throw new Error(tr('El tablero necesita una columna de selección para agrupar (agruparPor).'));
           v.groupBy = g.id;
+        }
+        if (c.vista.fecha) {
+          const d = findCol({ columns: cols }, c.vista.fecha);
+          if (d.type !== 'date') throw new Error(tr('El calendario usa una columna de fecha; "{0}" no lo es.', d.name));
+          v.dateBy = d.id;
+        } else if (c.vista.tipo === 'calendario' && !cols.some((x) => x.id === v.dateBy)) {
+          const d = cols.find((x) => x.type === 'date');
+          if (!d) throw new Error(tr('El calendario necesita una columna de fecha (fecha).'));
+          v.dateBy = d.id;
         }
         notes.push(tr('vista {0}', c.vista.tipo));
       }

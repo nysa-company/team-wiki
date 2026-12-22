@@ -61,8 +61,10 @@ export const useLabel = () => { const { labels } = useMe().settings; return (k: 
 export const isRestricted = (id: string) => !!(lookupPage(id)?.item as { restricted?: boolean } | undefined)?.restricted;
 export const useMe = () => useContext(MeCtx);
 export const useWikiName = () => { const { orgName } = useMe(); return orgName ? tr('Wiki de {0}', orgName) : 'Wiki'; };
-export type Chrome = { crumbs: Crumb[]; title: string; icon: string; status: SaveStatus; setStatus: (s: SaveStatus) => void; setCrumbs: (c: Crumb[], title: string, icon: string) => void };
-export const ChromeCtx = createContext<Chrome>({ crumbs: [], title: '', icon: '', status: 'idle', setStatus: () => {}, setCrumbs: () => {} });
+export type PageOptions = { template: boolean; fullWidth: boolean };
+export type PageMenu = PageOptions & { editable: boolean; toggle: (k: keyof PageOptions) => void };
+export type Chrome = { crumbs: Crumb[]; title: string; icon: string; status: SaveStatus; setStatus: (s: SaveStatus) => void; setCrumbs: (c: Crumb[], title: string, icon: string) => void; setPageMenu: (m: PageMenu | null) => void };
+export const ChromeCtx = createContext<Chrome>({ crumbs: [], title: '', icon: '', status: 'idle', setStatus: () => {}, setCrumbs: () => {}, setPageMenu: () => {} });
 export const useChrome = () => useContext(ChromeCtx);
 
 // ── debounced, sequential, version-aware saver ──

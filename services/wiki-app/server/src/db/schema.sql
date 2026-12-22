@@ -107,3 +107,32 @@ do $$ begin
     insert into app_meta (key, value) values ('access_v2', now()::text);
   end if;
 end $$;
+
+-- ── dic 2026: templates, full width, linked views, synced blocks, comments
+alter table pages add column if not exists template boolean not null default false;
+alter table pages add column if not exists full_width boolean not null default false;
+alter table db_rows add column if not exists template boolean not null default false;
+alter table databases add column if not exists default_template text null;
+create table if not exists synced_blocks (
+  id text primary key,
+  page_id text not null references pages(id),
+  content jsonb not null default '[]',
+  version int not null default 1,
+  updated_at timestamptz not null default now(),
+  updated_by text not null default ''
+);
+create index if not exists synced_blocks_page_idx on synced_blocks (page_id);
+create table if not exists feedback (
+  id bigserial primary key,
+  kind text not null check (kind in ('page', 'connector', 'search')),
+  page_id text null references pages(id),
+  tool text null,
+  text text not null,
+  "by" text null,
+  times int not null default 1,
+  "at" timestamptz not null default now(),
+  resolved_at timestamptz null,
+  resolved_by text null
+);
+create index if not exists feedback_page_idx on feedback (page_id);
+create unique index if not exists feedback_open_search on feedback (text) where kind = 'search' and resolved_at is null;

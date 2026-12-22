@@ -8,7 +8,7 @@ export function SearchPage() {
   const [sp] = useSearchParams();
   const q = sp.get('q') ?? '';
   const [hits, setHits] = useState<Awaited<ReturnType<typeof searchPages>> | null>(null);
-  useEffect(() => { setHits(null); if (q.trim()) searchPages(q.trim()).then(setHits).catch(() => setHits([])); else setHits([]); }, [q]);
+  useEffect(() => { setHits(null); if (q.trim()) searchPages(q.trim(), true).then(setHits).catch(() => setHits([])); else setHits([]); }, [q]);
   return (
     <article className="n-page">
       <h1 className="n-title-static">{tr('Resultados para «{0}»', q)}</h1>

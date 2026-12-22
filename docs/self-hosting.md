@@ -121,7 +121,14 @@ pg_dump --format=custom "$DATABASE_URL" > wiki-$(date +%F).dump
 pg_restore --clean --dbname "$DATABASE_URL" wiki-2026-01-01.dump
 ```
 
-Uploaded files are stored in the database too, so one dump is the whole wiki. Also back up the wiki-mcp volume (`DATA_DIR`) if you want to keep its audit log and sign-ins; losing it only signs agents out and clears the `revertir` history.
+`pg_dump` must be the same major version as the server or newer. Run it every day (cron, or your platform's scheduled volume backups), keep copies somewhere else, and **try a restore** now and then in an empty database, never over the live one:
+
+```bash
+createdb wiki_restore && pg_restore --no-owner --dbname wiki_restore wiki-2026-01-01.dump
+psql wiki_restore -c "select (select count(*) from pages) pages, (select count(*) from db_rows) rows, (select count(*) from files) files"
+```
+
+The counts should match the live wiki. Uploaded files are stored in the database too, so one dump is the whole wiki. Also back up the wiki-mcp volume (`DATA_DIR`) if you want to keep its audit log and sign-ins; losing it only signs agents out and clears the `revertir` history.
 
 ## Upgrading
 

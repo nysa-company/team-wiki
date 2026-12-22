@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import type { Block, Column, ColumnType, Database, DatabaseSummary, DbView, Row } from '../../shared/contract.ts';
+import type { Block, Calc, Column, ColumnType, Database, DatabaseSummary, DbView, Row } from '../../shared/contract.ts';
 import { CellChip, CellEditor, Tag, type CellCtx } from './Cells';
-import { NEW_TYPES, TYPE_ICON, TYPE_LABEL, applyView, cellTitle, formulaValue, isEmpty, optOf, relTitles } from './dbutil';
-import { listDatabases } from './api';
+import { CalendarView, dateColOf } from './Calendar';
+import { CSV_MAX_ROWS, csvText, decodeCsv, parseCsv, planImport, toCsv, type CsvPlan } from './csv';
+import { CALC_LABEL, NEW_TYPES, TYPE_ICON, TYPE_LABEL, applyView, calcText, calcsFor, cellTitle, formulaValue, isEmpty, optOf, relTitles } from './dbutil';
+import { ApiError, listDatabases } from './api';
 import { useDbEnv } from './relEnv';
 import { formulaText } from '../../shared/formula.ts';
 import { Peek } from './Peek';
-import { uid } from './store';
+import { hideToast, lookupPage, navigateTo, showToast, uid } from './store';
 import { useDb, type DbApi } from './useDb';
 import { Popover } from './ui';
 import { tr } from '../../shared/i18n.ts';
@@ -28,14 +30,32 @@ function useBreakout(el: HTMLElement | null) {
       el.style.setProperty('--db-out-l', `${Math.max(0, r.left - left)}px`); el.style.setProperty('--db-out-r', `${Math.max(0, right - r.right)}px`);
     };
     fit();
-    const ro = new ResizeObserver(fit); ro.observe(main);
+    const ro = new ResizeObserver(fit); ro.observe(main); ro.observe(el.closest('.n-page')!); // the page itself changes width with «Ancho completo»
     window.addEventListener('resize', fit);
     return () => { ro.disconnect(); window.removeEventListener('resize', fit); };
   }, [el]);
 }
 
-export function DatabaseView({ databaseId }: { databaseId: string }) {
-  const api = useDb(databaseId);
+/** Views that belong to the page showing the database, not to the database. */
+export interface Linked { views: DbView[]; editable: boolean; setViews: (v: DbView[]) => void }
+function linkApi(api: DbApi, linked?: Linked): DbApi {
+  if (!linked || !api.db) return api;
+  const set = (v: DbView[]) => { if (linked.editable) linked.setViews(v); };
+  // filters written for the old type or a deleted option
+  const unfilter = (id: string) => set(linked.views.map((v) => ({ ...v, filter: v.filter?.filter((f) => f.columnId !== id) })));
+  return {
+    ...api, db: { ...api.db, views: linked.views },
+    updateDb: ({ views, ...rest }) => { if (views) set(views); if (Object.values(rest).some((x) => x !== undefined) && !api.db!.readOnly) api.updateDb(rest); },
+    changeType: (c, t) => { api.changeType(c, t); if (linked.views.some((v) => v.filter?.some((f) => f.columnId === c.id))) unfilter(c.id); },
+  };
+}
+
+const onScreen = new Map<string, object[]>(); // a row opens once even if its database is on the page twice
+
+export function DatabaseView({ databaseId, linked }: { databaseId: string; linked?: Linked }) {
+  const api = linkApi(useDb(databaseId), linked);
+  const self = useRef({}).current;
+  useLayoutEffect(() => { const l = onScreen.get(databaseId) ?? []; l.push(self); onScreen.set(databaseId, l); return () => { l.splice(l.indexOf(self), 1); }; }, [databaseId, self]);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useBreakout(root);
   const { db } = api;
@@ -46,32 +66,104 @@ export function DatabaseView({ databaseId }: { databaseId: string }) {
   const openRow = sp.get('row');
   const setOpenRow = (id: string | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('row', id); else n.delete('row'); return n; }, { replace: true });
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-  if (api.failed) return <div ref={setRoot} className="n-db n-faint">{tr('No se pudo cargar la base de datos.')}</div>;
+  if (api.failed) return <div ref={setRoot} className="n-db n-faint">{linked ? tr('No tienes acceso a esta base de datos o ya no existe.') : tr('No se pudo cargar la base de datos.')}</div>;
   if (!db) return <div ref={setRoot} className="n-db"><div className="n-skel" style={{ height: 80 }} /></div>;
-  const readOnly = db.readOnly;
+  const readOnly = db.readOnly, viewsRO = linked ? !linked.editable : readOnly;
   const view = db.views.find((v) => v.id === viewId) ?? db.views[0];
   const ctx: CellCtx = { readOnly, setCell: api.setCell, createOption: api.createOption, editOption: api.editOption, env, pageId: db.pageId, addFiles: api.addFiles, db };
   const rows = applyView(db, view, pinned, env);
   const pin = (id: string) => setPinned((s) => new Set(s).add(id));
-  const row = openRow ? db.rows.find((r) => r.id === openRow) : undefined;
+  const row = openRow && onScreen.get(databaseId)?.[0] === self ? db.rows.find((r) => r.id === openRow) ?? db.templates.find((r) => r.id === openRow) : undefined;
   const updateView = (p: Partial<DbView>) => api.updateDb({ views: db.views.map((v) => (v.id === view.id ? { ...v, ...p } : v)) });
 
   return (
     <div ref={setRoot} className="n-db" data-testid="database">
-      {readOnly ? (db.title && <div className="n-db-title n-db-title-ro">{db.title}</div>) : <input className="n-db-title" aria-label={tr('Título de la base de datos')} placeholder={tr('Base de datos sin título')} value={db.title} onChange={(e) => api.updateDb({ title: e.target.value })} />}
-      <Tabs db={db} view={view} readOnly={readOnly} api={api} setViewId={setViewId} updateView={updateView} />
+      {linked ? <a className="n-db-title n-db-src" href={`/p/${db.pageId}`} title={tr('Ir a la base de datos original')} onClick={(e) => { e.preventDefault(); navigateTo(`/p/${db.pageId}`); }}>↗ {db.title || lookupPage(db.pageId)?.item.title || tr('Sin título')}</a>
+        : readOnly ? (db.title && <div className="n-db-title n-db-title-ro">{db.title}</div>) : <input className="n-db-title" aria-label={tr('Título de la base de datos')} placeholder={tr('Base de datos sin título')} value={db.title} onChange={(e) => api.updateDb({ title: e.target.value })} />}
+      <Tabs db={db} view={view} readOnly={viewsRO} api={api} setViewId={setViewId} updateView={updateView} rows={rows} ctx={ctx} onOpen={setOpenRow} pin={pin} />
       {view.type === 'table' ? <TableView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />
         : view.type === 'board' ? <BoardView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />
+        : view.type === 'calendar' ? <CalendarView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />
         : <CardsView db={db} view={view} rows={rows} api={api} ctx={ctx} readOnly={readOnly} onOpen={setOpenRow} pin={pin} updateView={updateView} />}
       {row && <Peek db={db} row={row} api={api} ctx={ctx} readOnly={readOnly} onClose={() => { api.flushRow(row.id); setOpenRow(null); }} />}
     </div>
   );
 }
 
+// ───────── «Nuevo» and its templates ─────────
+function NewButton({ db, api, onOpen, pin, rows, view }: Pick<ViewProps, 'db' | 'api' | 'onOpen' | 'pin' | 'rows' | 'view'>) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const add = async (templateId?: string | null) => { setOpen(false); const r = await api.addRow({}, rows.length && !view.sort?.length ? rows[rows.length - 1].id : undefined, templateId); pin(r.id); onOpen(r.id); };
+  const name = (t: Row) => `${t.icon ? `${t.icon} ` : ''}${cellTitle(db, t) || tr('Plantilla sin nombre')}`;
+  const isDef = (t: Row) => db.defaultTemplate === t.id;
+  return <span className="n-newbtn">
+    <button type="button" onClick={() => void add()}>{tr('Nuevo')}</button>
+    <button ref={btn} type="button" aria-label={tr('Plantillas')} title={tr('Plantillas')} onClick={() => setOpen(true)}>▾</button>
+    {open && <Popover anchor={btn.current} onClose={() => setOpen(false)} className="n-menu" align="right" width={300}>
+      <div className="n-menu-h">{tr('Plantillas para esta base')}</div>
+      {db.templates.map((t) => <div key={t.id} className="n-tpl">
+        <button className="n-menu-item" onClick={() => void add(t.id)}><span>{name(t)}</span></button>
+        <button className="n-iconbtn" aria-label={isDef(t) ? tr('Dejar de usar siempre {0}', name(t)) : tr('Usar siempre {0}', name(t))} title={isDef(t) ? tr('Dejar de usar siempre') : tr('Usar siempre')} onClick={() => api.updateDb({ defaultTemplate: isDef(t) ? null : t.id })}>{isDef(t) ? '★' : '☆'}</button>
+        <button className="n-iconbtn" aria-label={tr('Editar plantilla {0}', name(t))} title={tr('Editar')} onClick={() => { setOpen(false); onOpen(t.id); }}>✎</button>
+        <button className="n-iconbtn" aria-label={tr('Eliminar plantilla {0}', name(t))} title={tr('Eliminar')} onClick={() => { if (confirm(tr('¿Eliminar la plantilla «{0}»? Las filas creadas con ella se quedan.', name(t)))) void api.removeTemplate(t.id); }}>×</button>
+      </div>)}
+      <button className="n-menu-item" onClick={() => void add(null)}>{tr('Vacía')}</button>
+      <button className="n-menu-item" onClick={() => { setOpen(false); void api.addTemplate().then((t) => onOpen(t.id)); }}>{tr('＋ Nueva plantilla')}</button>
+    </Popover>}
+  </span>;
+}
+
+// ───────── CSV ─────────
+function MoreMenu({ db, view, rows, api, ctx }: Pick<ViewProps, 'db' | 'view' | 'rows' | 'api' | 'ctx'>) {
+  const [open, setOpen] = useState(false);
+  const [plan, setPlan] = useState<CsvPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const save = () => {
+    const cols = db.columns.filter((c) => c.type === 'title' || !view.hidden?.includes(c.id));
+    const url = URL.createObjectURL(new Blob([toCsv([cols.map((c) => c.name), ...rows.map((r) => cols.map((c) => csvText(db, ctx.env, r, c)))])], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a'); a.href = url; a.download = `${(db.title || lookupPage(db.pageId)?.item.title || 'tabla').replace(/[\\/:*?"<>|]/g, ' ').trim()}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); setOpen(false);
+  };
+  const pick = async (f?: File) => {
+    if (!f) return;
+    const table = parseCsv(decodeCsv(await f.arrayBuffer()));
+    if (table.length < 2) return showToast(tr('El archivo no tiene filas.'));
+    if (table.length - 1 > CSV_MAX_ROWS) return showToast(tr('El archivo tiene {0} filas; el máximo por importación es {1}.', table.length - 1, CSV_MAX_ROWS));
+    setPlan(planImport(db, table, uid));
+  };
+  const run = async () => {
+    setBusy(true);
+    try {
+      const undo = await api.importRows(plan!.columns, plan!.rows); const n = plan!.rows.length;
+      setPlan(null); showToast(n === 1 ? tr('Se importó 1 fila') : tr('Se importaron {0} filas', n), { label: tr('Deshacer'), ms: 15000, run: () => { hideToast(); void undo(); } });
+    } catch (e) { showToast(e instanceof ApiError ? e.message : tr('No se pudo importar el archivo.')); }
+    setBusy(false);
+  };
+  const line = (label: string, xs: string[]) => xs.length > 0 && <p><b>{label}</b> {xs.join(', ')}</p>;
+  return <>
+    <button ref={btn} className="n-db-tool" aria-label={tr('Importar o exportar')} title={tr('Importar o exportar')} onClick={() => setOpen(true)}>···</button>
+    {!db.readOnly && <input ref={file} type="file" accept=".csv,text/csv" hidden data-testid="csv-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f); }} />}
+    {open && <Popover anchor={btn.current} onClose={() => setOpen(false)} className="n-menu" align="right">
+      {!db.readOnly && <button className="n-menu-item" onClick={() => { setOpen(false); file.current!.click(); }}>{tr('Importar CSV')}</button>}
+      <button className="n-menu-item" onClick={save}>{tr('Exportar esta vista a CSV')}</button>
+    </Popover>}
+    {plan && <Popover anchor={btn.current} onClose={() => !busy && setPlan(null)} className="n-csv" align="right" width={320}>
+      <div className="n-csv-h">{plan.rows.length === 1 ? tr('Importar 1 fila') : tr('Importar {0} filas', plan.rows.length)}</div>
+      {line(tr('Van a:'), plan.matched)}{line(tr('Propiedades nuevas, como texto:'), plan.added)}{line(tr('No se importan:'), plan.skipped)}
+      {plan.lost > 0 && <p className="n-csv-warn">{plan.lost === 1 ? tr('1 valor no corresponde al tipo de su columna y quedará vacío.') : tr('{0} valores no corresponden al tipo de su columna y quedarán vacíos.', plan.lost)}</p>}
+      <p className="n-faint">{tr('Se agregan al final. Las filas que ya están no cambian.')}</p>
+      <div className="n-csv-b"><button className="n-btn-plain" disabled={busy} onClick={() => setPlan(null)}>{tr('Cancelar')}</button><button className="n-btn-primary" disabled={busy} onClick={() => void run()}>{busy ? tr('Importando…') : tr('Importar')}</button></div>
+    </Popover>}
+  </>;
+}
+
 // ───────── tabs + toolbar ─────────
-const VIEW_ICON: Record<DbView['type'], string> = { table: '▦', board: '▥', gallery: '▣', list: '☰' };
-const VIEW_NAME: Record<DbView['type'], string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista') };
-function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database; view: DbView; readOnly: boolean; api: DbApi; setViewId: (id: string) => void; updateView: (p: Partial<DbView>) => void }) {
+const VIEW_ICON: Record<DbView['type'], string> = { table: '▦', board: '▥', gallery: '▣', list: '☰', calendar: '▤' };
+const VIEW_NAME: Record<DbView['type'], string> = { table: tr('Tabla'), board: tr('Tablero'), gallery: tr('Galería'), list: tr('Lista'), calendar: tr('Calendario') };
+function Tabs({ db, view, readOnly, api, setViewId, updateView, rows, ctx, onOpen, pin }: ViewProps & { setViewId: (id: string) => void }) {
   const [add, setAdd] = useState(false);
   const [tabMenu, setTabMenu] = useState(false);
   const [pop, setPop] = useState<'filter' | 'sort' | 'props' | null>(null);
@@ -80,8 +172,8 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
   const popBtn = useRef<HTMLButtonElement | null>(null);
   const addView = (type: DbView['type']) => {
     let columns = db.columns; let groupBy = db.columns.find((c) => c.type === 'select')?.id;
-    if (type === 'board' && !groupBy) { const c: Column = { id: uid(), name: tr('Estado'), type: 'select', options: [] }; columns = [...columns, c]; groupBy = c.id; }
-    const v: DbView = { id: uid(), name: VIEW_NAME[type], type, ...(type === 'board' ? { groupBy } : {}) };
+    if (type === 'board' && !groupBy && !db.readOnly) { const c: Column = { id: uid(), name: tr('Estado'), type: 'select', options: [] }; columns = [...columns, c]; groupBy = c.id; }
+    const v: DbView = { id: uid(), name: VIEW_NAME[type], type, ...(type === 'board' ? { groupBy } : type === 'calendar' ? { dateBy: db.columns.find((c) => c.type === 'date')?.id } : {}) };
     api.updateDb({ columns, views: [...db.views, v] }); setViewId(v.id); setAdd(false);
   };
   const nFilter = view.filter?.length ?? 0, nSort = view.sort?.length ?? 0;
@@ -99,9 +191,11 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
       <button className={`n-db-tool${nFilter ? ' on' : ''}`} aria-label={tr('Filtro{0}', nFilter ? ` (${nFilter})` : '')} title={tr('Filtro')} onClick={open('filter')}><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden><path d="M1.5 3h13l-5 6v4.5l-3-1.5V9z" /></svg></button>
       <button className={`n-db-tool${nSort ? ' on' : ''}`} aria-label={tr('Ordenar{0}', nSort ? ` (${nSort})` : '')} title={tr('Ordenar')} onClick={open('sort')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5" /></svg></button>
       <button className="n-db-tool" aria-label={tr('Propiedades')} title={tr('Propiedades')} onClick={open('props')}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M2 4h12M2 8h12M2 12h12" /><circle cx="10" cy="4" r="1.6" fill="#fff" /><circle cx="5.5" cy="8" r="1.6" fill="#fff" /><circle cx="9" cy="12" r="1.6" fill="#fff" /></svg></button>
+      <MoreMenu db={db} view={view} rows={rows} api={api} ctx={ctx} />
+      {!db.readOnly && <NewButton db={db} api={api} onOpen={onOpen} pin={pin} rows={rows} view={view} />}
       {add && <Popover anchor={addBtn.current} onClose={() => setAdd(false)} className="n-menu">
         <div className="n-menu-h">{tr('Nueva vista')}</div>
-        {(['table', 'board', 'gallery', 'list'] as const).map((t) => <button key={t} className="n-menu-item" onClick={() => addView(t)}>{VIEW_ICON[t]} {VIEW_NAME[t]}</button>)}
+        {(['table', 'board', 'gallery', 'list', 'calendar'] as const).map((t) => <button key={t} className="n-menu-item" onClick={() => addView(t)}>{VIEW_ICON[t]} {VIEW_NAME[t]}</button>)}
       </Popover>}
       {tabMenu && <Popover anchor={activeTab.current} onClose={() => setTabMenu(false)} className="n-menu" width={220}>
         <input className="n-input" autoFocus aria-label={tr('Nombre de la vista')} value={view.name} onChange={(e) => updateView({ name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && setTabMenu(false)} />
@@ -114,6 +208,12 @@ function Tabs({ db, view, readOnly, api, setViewId, updateView }: { db: Database
           <div className="n-menu-h">{tr('Agrupar por')}</div>
           <select className="n-input" aria-label={tr('Agrupar por')} value={view.groupBy ?? ''} onChange={(e) => updateView({ groupBy: e.target.value })}>
             {db.columns.filter((c) => c.type === 'select').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </>}
+        {view.type === 'calendar' && !readOnly && <>
+          <div className="n-menu-h">{tr('Mostrar por')}</div>
+          <select className="n-input" aria-label={tr('Mostrar por')} value={dateColOf(db, view)?.id ?? ''} onChange={(e) => updateView({ dateBy: e.target.value })}>
+            {db.columns.filter((c) => c.type === 'date').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </>}
         <div className="n-menu-h">{tr('Propiedades visibles')}</div>
@@ -174,7 +274,7 @@ function SortPop({ db, view, anchor, onClose, updateView, readOnly }: { db: Data
 }
 
 // ───────── table ─────────
-type ViewProps = { db: Database; view: DbView; rows: Row[]; api: DbApi; ctx: CellCtx; readOnly: boolean; onOpen: (id: string) => void; pin: (id: string) => void; updateView: (p: Partial<DbView>) => void };
+export type ViewProps = { db: Database; view: DbView; rows: Row[]; api: DbApi; ctx: CellCtx; readOnly: boolean; onOpen: (id: string) => void; pin: (id: string) => void; updateView: (p: Partial<DbView>) => void };
 
 /** The header row stays under the top bar while the PAGE scrolls. The table lives in a box that scrolls sideways (which breaks CSS `position: sticky` for the page), so the head is moved with a transform instead. */
 const TOP_BAR = 44;
@@ -258,15 +358,37 @@ function TableView({ db, view, rows, api, ctx, readOnly, onOpen, pin, updateView
           <tbody>
             {rows.map((r) => <TableRow key={r.id} row={r} cols={cols} ctx={ctx} readOnly={readOnly} canDrag={!readOnly && !sorted} onOpen={onOpen} onDelete={() => void api.removeRow(r.id)} title={cellTitle(db, r)} />)}
           </tbody>
+          {(!readOnly || cols.some((c) => view.calc?.[c.id])) && <tfoot>
+            {!readOnly && <tr><td className="n-gutter" /><td className="n-td-new" colSpan={cols.length + 1}><button className="n-new-row" onClick={() => void newRow()}>{tr('＋ Nuevo')}</button></td></tr>}
+            <tr>
+            <td className="n-gutter" />
+            {cols.map((c) => <CalcCell key={c.id} col={c} view={view} rows={rows} db={db} env={ctx.env} readOnly={readOnly} updateView={updateView} />)}
+            {!readOnly && <td className="n-td-end" />}
+          </tr></tfoot>}
         </table>
         <DragOverlay>{dragId ? <div className="n-drag-row">{cellTitle(db, db.rows.find((r) => r.id === dragId)!) || tr('Sin título')}</div> : null}</DragOverlay>
       </DndContext>
-      {!readOnly && <button className="n-new-row" onClick={() => void newRow()}>{tr('＋ Nuevo')}</button>}
       <div className="n-db-count">{rows.length} {rows.length === 1 ? tr('fila') : tr('filas')}</div>
       {addOpen && <Popover anchor={addBtn.current} onClose={() => setAddOpen(false)} className="n-menu" align="right"><div className="n-menu-h">{tr('Tipo de propiedad')}</div>{NEW_TYPES.map((t) => <button key={t} className="n-menu-item" aria-label={TYPE_LABEL[t]} onClick={() => addColumn(t)}><span className="n-th-i">{TYPE_ICON[t]}</span>{TYPE_LABEL[t]}</button>)}</Popover>}
       {menuCol && db.columns.find((c) => c.id === menuCol) && <ColumnMenu col={db.columns.find((c) => c.id === menuCol)!} anchor={thRefs.current[menuCol] ?? addBtn.current} db={db} view={view} api={api} updateView={updateView} onClose={() => setMenuCol(null)} />}
     </div>
   );
+}
+
+function CalcCell({ col, view, rows, db, env, readOnly, updateView }: { col: Column; view: DbView; rows: Row[]; db: Database; env: CellCtx['env']; readOnly: boolean; updateView: ViewProps['updateView'] }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const cur = view.calc?.[col.id];
+  const set = (k?: Calc) => { const { [col.id]: _, ...rest } = view.calc ?? {}; updateView({ calc: k ? { ...rest, [col.id]: k } : rest }); setOpen(false); };
+  return <td className={`n-calc${col.type === 'title' ? ' n-td-title' : ''}`}>
+    <button ref={btn} type="button" disabled={readOnly} className={cur ? '' : 'n-calc-off'} aria-label={tr('Calcular {0}', col.name)} onClick={() => setOpen(true)}>
+      {cur ? <><span className="n-faint">{CALC_LABEL[cur]}</span> {calcText(cur, col, rows, db, env) || '—'}</> : readOnly ? '' : tr('Calcular')}
+    </button>
+    {open && <Popover anchor={btn.current} onClose={() => setOpen(false)} className="n-menu">
+      <button className="n-menu-item" onClick={() => set()}>{tr('Ninguno')}{cur ? '' : ' ✓'}</button>
+      {calcsFor(col).map((k) => <button key={k} className="n-menu-item" onClick={() => set(k)}>{CALC_LABEL[k]}{k === cur ? ' ✓' : ''}</button>)}
+    </Popover>}
+  </td>;
 }
 
 function TableRow({ row, cols, ctx, readOnly, canDrag, onOpen, onDelete, title }: { row: Row; cols: Column[]; ctx: CellCtx; readOnly: boolean; canDrag: boolean; onOpen: (id: string) => void; onDelete: () => void; title: string }) {

@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { LABEL_KEYS } from '../../shared/contract.ts';
-import type { Access, Group, Level, Member, PageAccess } from '../../shared/contract.ts';
-import { ApiError, createGroup, deleteGroup, deleteMember, getAccess, getDefaultAccess, getGroups, getMembers, patchGroup, putAccess, putDefaultAccess, putMember, putSettings } from './api';
+import type { Access, Feedback, Group, Level, Member, PageAccess } from '../../shared/contract.ts';
+import { ApiError, createGroup, deleteGroup, deleteMember, getAccess, getDefaultAccess, getFeedback, getGroups, getMembers, patchGroup, putAccess, putDefaultAccess, putMember, putSettings, resolveFeedback } from './api';
 import { fmtDateTime, localPart, refreshTree, showToast, useCloseOnEscape, refreshMe, useMe } from './store';
 import { Popover, TrashIcon } from './ui';
 import { tr, trAny } from '../../shared/i18n.ts';
@@ -132,8 +132,8 @@ export function SharePopover({ pageId, hasParent, anchor, onClose, onChanged }: 
 }
 
 // ───────────── Settings (admins): Miembros · Grupos · Acceso predeterminado ─────────────
-type Tab = 'members' | 'groups' | 'default' | 'names';
-const TABS: [Tab, string][] = [['members', tr('Miembros')], ['groups', tr('Grupos')], ['default', tr('Acceso predeterminado')], ['names', tr('Nombres')]];
+type Tab = 'members' | 'groups' | 'default' | 'names' | 'comments';
+const TABS: [Tab, string][] = [['members', tr('Miembros')], ['groups', tr('Grupos')], ['default', tr('Acceso predeterminado')], ['names', tr('Nombres')], ['comments', tr('Comentarios')]];
 
 export function MembersModal({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('members');
@@ -151,6 +151,7 @@ export function MembersModal({ onClose }: { onClose: () => void }) {
           {tab === 'groups' && <GroupsTab />}
           {tab === 'default' && <DefaultTab />}
           {tab === 'names' && <NamesTab />}
+          {tab === 'comments' && <section data-testid="comments"><Head title={tr('Comentarios')} note={tr('Lo que la gente reporta desde su asistente (Claude, ChatGPT…) y las búsquedas que no encontraron nada.')} /><FeedbackList /></section>}
         </div>
       </div>
     </div>
@@ -291,4 +292,41 @@ function NamesTab() {
     {list(tr('Propiedades'), LABEL_KEYS.props)}
     {list(tr('Estados'), LABEL_KEYS.states)}
   </section>;
+}
+
+/** Without a page: everything, for admins. */
+function FeedbackList({ pageId }: { pageId?: string }) {
+  const [list, setList] = useState<Feedback[] | null>(null);
+  const [done, setDone] = useState(false);
+  const [err, setErr] = useState('');
+  const load = () => getFeedback(pageId).then(setList).catch((e) => setErr(msg(e)));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = list?.filter((f) => !!f.resolved === done);
+  const closed = list?.filter((f) => f.resolved).length ?? 0;
+  const KIND = { page: tr('Página'), connector: tr('Conector'), search: tr('Búsqueda sin resultados') };
+  return <>
+    {err && <div className="n-settings-err" role="alert">{err}</div>}
+    {closed > 0 && <button className="n-link-btn" onClick={() => setDone((d) => !d)}>{done ? tr('Ver pendientes') : tr('Ver resueltos ({0})', closed)}</button>}
+    {!list && !err && <div className="n-empty">{tr('Cargando…')}</div>}
+    {shown?.length === 0 && <div className="n-empty">{tr('No hay comentarios.')}</div>}
+    {shown?.map((f) => <div key={f.id} className="n-fb" data-feedback={f.id}>
+      <div className="n-fb-b">
+        <div className="n-fb-t">{f.kind === 'search' ? tr('«{0}»', f.text) : f.text}</div>
+        <div className="n-prow-sub">{[KIND[f.kind], f.tool, f.by && localPart(f.by), f.times > 1 && tr('{0} veces', f.times), fmtDateTime(f.at)].filter(Boolean).join(' · ')}</div>
+        {f.page && !pageId && <a className="n-fb-p" href={`/p/${f.page.id}`}>↗ {f.page.title || tr('Sin título')}</a>}
+      </div>
+      <button className="n-btn-plain" onClick={() => void resolveFeedback(f.id, !f.resolved).then(load).catch((e) => setErr(msg(e)))}>{f.resolved ? tr('Reabrir') : tr('Resolver')}</button>
+    </div>)}
+  </>;
+}
+
+export function PageComments({ pageId, onClose }: { pageId: string; onClose: () => void }) {
+  useCloseOnEscape(true, onClose);
+  return <div className="n-modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="n-page-fb" role="dialog" aria-label={tr('Comentarios del conector')} data-testid="page-comments">
+      <button className="n-iconbtn n-set-close" aria-label={tr('Cerrar')} onClick={onClose}>×</button>
+      <Head title={tr('Comentarios')} note={tr('Lo que la gente reportó sobre esta página desde su asistente.')} />
+      <FeedbackList pageId={pageId} />
+    </div>
+  </div>;
 }

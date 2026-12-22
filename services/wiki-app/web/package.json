@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test src/merge.test.ts src/norm.test.ts",
+    "test": "node --test src/merge.test.ts src/norm.test.ts src/db.test.ts",
     "e2e": "playwright test"
   },
   "dependencies": {
