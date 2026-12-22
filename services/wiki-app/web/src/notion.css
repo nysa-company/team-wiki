@@ -239,6 +239,7 @@ a.n-crumb:hover{background:var(--hover)}
 .bn-suggestion-menu-item-subtitle{font-size:12px;color:var(--faint)}
 .bn-suggestion-menu-item-section .bn-mt-icon,.bn-suggestion-menu-item-section{background:#fff;border:1px solid var(--line-strong);border-radius:4px;width:46px;height:46px;display:inline-flex;align-items:center;justify-content:center}
 .bn-menu-dropdown{padding:4px!important;min-width:200px}
+div:has(>.bn-portal-anchor-holder .bn-menu-dropdown){z-index:45!important} /* an open ⠿ menu goes over the sidebar (40) */
 .bn-menu-item{border-radius:4px!important;font-size:var(--fs-ui)}
 .bn-menu-item:hover{background:var(--hover)!important}
 .bn-toolbar{padding:2px!important}

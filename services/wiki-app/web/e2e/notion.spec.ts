@@ -321,3 +321,18 @@ test('n-k) synced block: deleting everything inside or dragging across its edge 
   await drag(text('ultimo'), text('fuera')); // and so does dragging in the page around it
   await expect.poll(async () => (await apiGet<WikiPage>(context, `/api/pages/${p.id}`)).content.slice(0, 3).map((b) => b.type as string)).toEqual(['paragraph', 'paragraph', 'synced']);
 });
+
+test('n-l) in a narrow window the block menu opens over the sidebar, on the page and in a synced block', async ({ context, page }) => {
+  const p = await createPage(context, `Menú ${uniq()}`);
+  const s = await apiSend<SyncedBlock>(context, 'POST', '/api/synced', { pageId: p.id, content: [para('adentro')] });
+  await put(context, p, [para('afuera'), block('synced', { syncId: s.id })]);
+  await page.setViewportSize({ width: 1000, height: 640 }); await open(page, p.id);
+  for (const t of ['afuera', 'adentro']) {
+    const handle = page.locator('.bn-side-menu [draggable=true]');
+    await page.getByText(t, { exact: true }).hover(); await expect(handle).toHaveCount(1); await handle.click();
+    const item = page.getByRole('menuitem', { name: 'Eliminar' }); await expect(item).toBeVisible(); await page.waitForTimeout(400);
+    expect(await item.evaluate((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && e.contains(document.elementFromPoint(r.left + 4, r.top + r.height / 2)); })).toBe(true);
+    await shot(page, `menu-${t}`);
+    await page.keyboard.press('Escape'); await expect(item).toHaveCount(0);
+  }
+});
