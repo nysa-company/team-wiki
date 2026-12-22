@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import type { Crumb } from '../../shared/contract.ts';
 import { ApiError, movePage, createPage, deletePage, getMe, getTree, putSettings, searchPages } from './api';
@@ -83,6 +83,7 @@ function Shell() {
     <ChromeCtx.Provider value={chrome}>
       <div className={`n-app${collapsed ? ' collapsed' : ''}${mobileOpen ? ' menu-open' : ''}`}>
         <Sidebar onSearch={() => setSearchOpen(true)} onToggle={toggle} onMembers={() => setMembersOpen(true)} />
+        <SideResizer />
         <div className="n-scrim" onClick={() => setMobileOpen(false)} />
         <div className="n-main">
           <header className="n-top">
@@ -128,6 +129,30 @@ function Shell() {
       </div>
     </ChromeCtx.Provider>
   );
+}
+
+const SIDE = { min: 200, max: 480, base: 240, key: 'kw.sideWidth' };
+const clampSide = (w: number) => Math.min(SIDE.max, Math.max(SIDE.min, Math.round(w || SIDE.base)));
+
+/** Drag the sidebar's edge, or use the arrow keys; double-click resets. Sets a CSS variable, so dragging never re-renders the page. */
+function SideResizer() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(() => clampSide(Number(localStorage.getItem(SIDE.key))));
+  useLayoutEffect(() => { ref.current!.parentElement!.style.setProperty('--side-w', `${w}px`); }, [w]);
+  const save = (n: number) => { setW(clampSide(n)); localStorage.setItem(SIDE.key, String(clampSide(n))); };
+  const down = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget, x0 = e.clientX, w0 = el.previousElementSibling!.getBoundingClientRect().width;
+    const move = (ev: PointerEvent) => save(w0 + ev.clientX - x0);
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('lostpointercapture', () => el.removeEventListener('pointermove', move), { once: true });
+  };
+  const step: Record<string, number> = { ArrowLeft: -16, ArrowRight: 16 };
+  return <div ref={ref} className="n-side-resize" role="separator" aria-orientation="vertical" tabIndex={0} aria-label={tr('Ajustar el ancho del menú')} title={tr('Arrastra para ajustar el ancho; doble clic para restablecer')}
+    aria-valuemin={SIDE.min} aria-valuemax={SIDE.max} aria-valuenow={w} onPointerDown={down} onDoubleClick={() => save(SIDE.base)}
+    onKeyDown={(e) => { if (step[e.key]) { e.preventDefault(); save(w + step[e.key]); } }} />;
 }
 
 function PageRoute({ nonce }: { nonce: number }) { const { id } = useParams(); return <PageView key={`${id}:${nonce}`} id={id!} />; }

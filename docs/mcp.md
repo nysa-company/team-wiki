@@ -33,10 +33,10 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 | `listar_carpeta` | List the sub-pages of a page/folder (root if none given) | anyone |
 | `leer_base` | Read a database: columns and rows, with optional text filter and paging (max 500 rows per call) | anyone |
 | `historial` | List recent changes made through the MCP, for one page or the whole wiki | anyone |
-| `crear_pagina` | Create a page in a folder from markdown, with optional status, owner, icon | needs write permission + edit access |
+| `crear_pagina` | Create a page in a folder (or at the top level with `carpeta: "/"`) from markdown, with optional status, owner, icon | needs write permission + edit access |
 | `editar_pagina` | Replace or append page content; only changed blocks are rewritten | write + edit access |
 | `editar_propiedades` | Change title, icon, Estado/Dueño/Revisado properties | write + edit access |
-| `mover_pagina` | Move a page (with sub-pages) to another parent | write + edit access |
+| `mover_pagina` | Move a page (with sub-pages) to another parent, or to the top level with `carpeta: "/"` | write + edit access |
 | `subir_archivo` | Add an image or file to a page, from a public https URL or base64 | write + edit access |
 | `papelera` | Send a page to the trash (not permanent) | write + edit access |
 | `restaurar_pagina` | Take a page out of the trash | write + edit access |

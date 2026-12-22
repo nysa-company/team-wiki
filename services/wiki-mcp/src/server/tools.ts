@@ -180,7 +180,7 @@ export function createMcpServer(deps: ToolDeps): McpServer {
 
   server.registerTool('crear_pagina', {
     title: tr('Crear una página'),
-    description: tr('Crea una página nueva en una carpeta, con el formato de la {0}. Acepta la misma sintaxis markdown que leer_pagina (imágenes, columnas, <details>). Requiere permiso de escritura.', config.wikiName),
+    description: tr('Crea una página nueva en una carpeta, con el formato de la {0}. carpeta: ruta como la de listar_carpeta, id de la página madre o "/" para el nivel principal (solo si te lo piden). Acepta la misma sintaxis markdown que leer_pagina (imágenes, columnas, <details>). Requiere permiso de escritura.', config.wikiName),
     inputSchema: {
       carpeta: z.string().min(1).max(300), titulo: z.string().min(1).max(200), markdown: z.string().max(200_000),
       estado: z.string().max(100).optional(), dueno: z.string().max(100).optional(), icono: z.string().max(16).optional(),
@@ -228,7 +228,7 @@ export function createMcpServer(deps: ToolDeps): McpServer {
 
   server.registerTool('mover_pagina', {
     title: tr('Mover una página'),
-    description: tr('Mueve una página (con sus subpáginas) a otra carpeta. carpeta: ruta como la de listar_carpeta o id de la página destino. despuesDe: id de la página hermana después de la cual va (sin esto, queda al final).'),
+    description: tr('Mueve una página (con sus subpáginas) a otra carpeta. carpeta: ruta como la de listar_carpeta, id de la página destino o "/" para el nivel principal. despuesDe: id de la página hermana después de la cual va (sin esto, queda al final).'),
     inputSchema: { docId: z.string().min(1).max(100), carpeta: z.string().min(1).max(300), despuesDe: z.string().max(100).optional() },
     annotations: w,
   }, write('mover_pagina', false, (actor, a) => ({ lockKey: `doc:${a.docId}`, exec: () => need('movePage')({ docId: a.docId, folder: a.carpeta, afterId: a.despuesDe, actor }) })));

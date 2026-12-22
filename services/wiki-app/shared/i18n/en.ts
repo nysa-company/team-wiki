@@ -102,6 +102,8 @@ export const en = {
   "Aún no hay páginas. Crea la primera con «Nueva página».": "There are no pages yet. Create the first one with “New page”.",
   "Barra lateral": "Sidebar",
   "Cerrar menú": "Close menu",
+  "Ajustar el ancho del menú": "Resize the menu",
+  "Arrastra para ajustar el ancho; doble clic para restablecer": "Drag to resize; double-click to reset",
   "Buscar": "Search",
   "Nueva página": "New page",
   "Papelera": "Trash",

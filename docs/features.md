@@ -4,7 +4,7 @@ A tour of what the wiki does. The interface comes in English and Spanish.
 
 ## Pages and the sidebar tree
 
-Everything is a page, and pages nest, like in Notion. The sidebar shows the tree; **drag a page** onto another to nest it, or between two pages to reorder. The home page is the one an admin picks (page menu **···** → **Use as home page**), or the first root page if none is picked.
+Everything is a page, and pages nest, like in Notion. The sidebar shows the tree; **drag a page** onto another to nest it, or between two pages to reorder. The home page is the one an admin picks (page menu **···** → **Use as home page**), or the first root page if none is picked. **Drag the sidebar's edge** to change its width (double-click resets it); each browser remembers its own.
 
 ![Page and sidebar](images/home.png)
 

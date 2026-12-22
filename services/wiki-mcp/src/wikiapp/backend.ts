@@ -139,6 +139,14 @@ export class WikiAppBackend implements WikiBackend {
     return { node, roots, path: names.join('/') };
   }
 
+  /** Where a page is created or moved to. Only an explicit "/" is the top level: a blank folder is an error, never a guess. */
+  private async destination(actor: Actor, folder: string): Promise<{ id: string | null; path: string }> {
+    if (folder.trim() === '/') return { id: null, path: '/' };
+    const r = await this.resolve(actor, folder);
+    if (!r.node) throw new Error(tr('Indica una carpeta ("/" = nivel principal).'));
+    return { id: r.node.id, path: r.path };
+  }
+
   /** Databases of the page's top-level blocks, as the acting person sees them (null = no access / gone). */
   private async dbCtx(actor: Actor | undefined, content: Block[]): Promise<RenderCtx> {
     const ids = [...new Set(content.filter((b) => b.type === 'database').map((b) => String(b.props?.databaseId ?? '')).filter(Boolean))].slice(0, 20);
@@ -200,15 +208,14 @@ export class WikiAppBackend implements WikiBackend {
   }
 
   async createPage(q: { folder: string; title: string; markdown: string; estado?: string; dueno?: string; icono?: string; actor: Actor }): Promise<WriteDone> {
-    const r = await this.resolve(q.actor, q.folder);
-    if (!r.node) throw new Error(tr('Indica una carpeta.'));
+    const to = await this.destination(q.actor, q.folder);
     const content = houseFormat(parseAppend(q.markdown));
     const props: Record<string, string> = {};
     if (q.estado) props['Estado'] = (await this.state(q.actor, q.estado)) ?? q.estado;
     if (q.dueno) props['Dueño'] = q.dueno;
     let page: Page;
     try {
-      page = await this.req<Page>(q.actor, 'POST', '/api/pages', { parentId: r.node.id, title: q.title, ...(q.icono ? { icon: q.icono } : {}) });
+      page = await this.req<Page>(q.actor, 'POST', '/api/pages', { parentId: to.id, title: q.title, ...(q.icono ? { icon: q.icono } : {}) });
     } catch (e) {
       if (e instanceof WikiAppError && e.status === 403) throw new Error(tr('La carpeta "{0}" es de solo lectura o no tienes permiso para crear páginas ahí.', q.folder));
       throw e;
@@ -222,7 +229,7 @@ export class WikiAppBackend implements WikiBackend {
         throw new Error(tr('La página se creó (id {0}) pero no se pudo escribir su contenido: {1}', page.id, (e as Error).message));
       }
     }
-    return { kind: 'done', docId: page.id, title: page.title, summary: tr('página creada en {0}{1}', r.path, warnText(warns)), afterRef: ref(page.version) };
+    return { kind: 'done', docId: page.id, title: page.title, summary: tr('página creada en {0}{1}', to.path, warnText(warns)), afterRef: ref(page.version) };
   }
 
   async editPage(q: { docId: string; markdown: string; mode: 'replace' | 'append'; confirm: boolean; maxRemovalRatio: number; actor: Actor }): Promise<WriteDone | NeedsConfirmation> {
@@ -317,12 +324,11 @@ export class WikiAppBackend implements WikiBackend {
   }
 
   async movePage(q: { docId: string; folder: string; afterId?: string; actor: Actor }): Promise<WriteDone> {
-    const r = await this.resolve(q.actor, q.folder);
-    if (!r.node) throw new Error(tr('Indica una carpeta.'));
+    const to = await this.destination(q.actor, q.folder);
     const before = await this.placeOf(q.actor, q.docId);
     const page = await this.getPage(q.actor, q.docId);
-    await this.req(q.actor, 'POST', `/api/pages/${enc(q.docId)}/move`, { parentId: r.node.id, afterId: q.afterId ?? undefined });
-    return { kind: 'done', docId: q.docId, title: page.title, summary: tr('página movida a {0}', r.path), beforeRef: pageRef({ k: 'move', ...before }) };
+    await this.req(q.actor, 'POST', `/api/pages/${enc(q.docId)}/move`, { parentId: to.id, afterId: q.afterId ?? undefined });
+    return { kind: 'done', docId: q.docId, title: page.title, summary: tr('página movida a {0}', to.path), beforeRef: pageRef({ k: 'move', ...before }) };
   }
 
   async editProperties(q: { docId: string; title?: string; icon?: string; estado?: string; dueno?: string; revisado?: string; actor: Actor }): Promise<WriteDone> {

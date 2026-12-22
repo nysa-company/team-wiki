@@ -38,6 +38,7 @@ function wiki() {
     if (isRaw) { const u = new URL('http://x' + path); files.push({ type: c.type!, bytes: c.raw!, name: u.searchParams.get('name'), pageId: u.searchParams.get('pageId') }); return ok({ url: `file:f${files.length}` }); }
     if (path === '/api/tree') return ok(tree(null));
     if (path === '/api/me' && hooks.labels) return ok({ settings: { labels: hooks.labels } }); // without labels: 404, like an older wiki-app
+    if (path === '/api/pages' && c.method === 'POST') { const id = `n${order.length}`; pages.set(id, { id, parent: c.body.parentId, title: c.body.title, icon: '', props: {}, content: [], version: 1, deleted: false }); order.push(id); return ok(dto(pages.get(id))); }
     const m = /^\/api\/pages\/([^/]+)(?:\/(move|restore))?$/.exec(path);
     if (!m) return bad(404);
     const p = pages.get(m[1]);
@@ -194,4 +195,18 @@ test('own names: reads show them, writes take them or the built-in ones and alwa
   assert.equal((await w.backend.readPage({ docId: 'a', actor })).properties!.Fase, 'Publicada');
   await w.backend.editProperties({ docId: 'a', estado: 'Borrador', actor });
   assert.equal(w.pages.get('a').props.Estado, 'Borrador');
+});
+
+test('"/" creates and moves at the top level, revert undoes the move, and a blank folder is refused', async () => {
+  const w = wiki();
+  const n = await w.backend.createPage({ folder: '/', title: 'Nueva', markdown: 'hola', actor });
+  assert.equal(w.pages.get(n.docId).parent, null); assert.match(n.summary, /creada en \/$/);
+  const id = audit(w, 'mover_pagina', await w.backend.movePage({ docId: 'b', folder: '/', actor }));
+  assert.deepEqual(w.sibs(null), ['root', 'dest', n.docId, 'b']);
+  await w.backend.revert({ changeId: id, actor });
+  assert.deepEqual(w.sibs('root'), ['a', 'b', 'c']);
+  for (const folder of [' ', '//']) {
+    await assert.rejects(w.backend.createPage({ folder, title: 'X', markdown: '', actor }), /Indica una carpeta/);
+    await assert.rejects(w.backend.movePage({ docId: 'b', folder, actor }), /Indica una carpeta/);
+  }
 });
