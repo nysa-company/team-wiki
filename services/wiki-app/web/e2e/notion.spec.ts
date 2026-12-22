@@ -336,3 +336,27 @@ test('n-l) in a narrow window the block menu opens over the sidebar, on the page
     await page.keyboard.press('Escape'); await expect(item).toHaveCount(0);
   }
 });
+
+test('n-m) a page that starts with a contents block never has it selected after using a block menu', async ({ context, page }) => {
+  const p = await createPage(context, `Inicio ${uniq()}`); await put(context, p, [block('toc'), heading('Uno'), para('linea')]);
+  await open(page, p.id);
+  await page.getByText('linea', { exact: true }).hover(); await page.locator('.bn-side-menu [draggable=true]').click(); await page.getByRole('menuitem', { name: 'Sincronizar bloque' }).click();
+  await expect(page.getByTestId('synced')).toContainText('linea'); await saved(page);
+  await expect(page.locator('.ProseMirror-selectednode')).toHaveCount(0);
+  await page.keyboard.press('Backspace'); await page.waitForTimeout(1200);
+  expect((await apiGet<WikiPage>(context, `/api/pages/${p.id}`)).content.map((b) => b.type as string)).toContain('toc');
+});
+
+test('n-n) with the cursor in a line off screen, a calendar card still lands on the day it is dropped on', async ({ context, page }) => {
+  const { page: p, db, rows } = await createPageWithDb(context, `Salto ${uniq()}`, ['Junta']);
+  await setDb(context, db.id, { columns: [...db.columns, { id: 'fe', name: 'Entrega', type: 'date' }], views: [{ id: 'c', name: 'Mes', type: 'calendar', dateBy: 'fe' }] });
+  await apiSend(context, 'PATCH', `/api/rows/${rows[0].id}`, { version: 1, cells: { fe: iso(10) } });
+  await page.setViewportSize({ width: 1280, height: 720 }); await open(page, p.id);
+  const day = (n: number) => page.locator(`[data-day="${iso(n)}"]`); await expect(day(10)).toContainText('Junta');
+  await page.locator('.bn-editor .bn-inline-content').last().click(); await page.evaluate(() => scrollTo(0, 200));
+  const a = (await page.locator('.n-cal-item').first().boundingBox())!, b = (await day(12).boundingBox())!;
+  await page.mouse.move(a.x + 20, a.y + 8); await page.mouse.down(); await page.waitForTimeout(150);
+  expect(await page.evaluate(() => scrollY)).toBe(200);
+  await page.mouse.move(b.x + 30, b.y + 50, { steps: 8 }); await page.mouse.up();
+  await expect(day(12)).toContainText('Junta');
+});

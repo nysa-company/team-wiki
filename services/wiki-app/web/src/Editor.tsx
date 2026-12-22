@@ -127,6 +127,8 @@ export function RichEditor({ initial, editable, pageId, nested, menus, onChange,
     },
     resolveFileUrl,
     dropCursor: columnDropCursor,
+    // A database handles its own mouse. If ProseMirror also took the press, it would scroll to the cursor's line and a dragged card would land on another day.
+    _tiptapOptions: { editorProps: { handleDOMEvents: { mousedown: (_, e) => !!(e.target as Element).closest?.('.n-db-block') } } },
     // Plain multi-line text (no HTML) → one paragraph per line. BlockNote's default turns it into one paragraph with soft breaks;
     // markdown-looking text and rich pastes still go through the default handler.
     pasteHandler: ({ event, defaultPasteHandler }) => {
@@ -138,6 +140,13 @@ export function RichEditor({ initial, editable, pageId, nested, menus, onChange,
     },
   }, []);
   useMemo(() => { editor.isEditable = editable; }, [editor, editable]);
+  // On a page that starts with a block without text (contents, video, database), the editor would start with that block selected,
+  // and the first Backspace after using a menu would delete it. Start in the first line of text instead.
+  useEffect(() => {
+    if (!editable || Array.isArray(editor.document[0]?.content)) return;
+    const first = editor.document.find((b) => Array.isArray(b.content));
+    if (first) editor.setTextCursorPosition(first, 'start');
+  }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
   // Tab never moves focus out of the editor: BlockNote only handles it when the block can nest (not on the first block, for example).
   useEffect(() => {
     const el = editor.domElement; if (!el || !editable) return;
