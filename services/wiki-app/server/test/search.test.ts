@@ -50,6 +50,14 @@ describe('search quality', () => {
     assert.deepEqual(await find('zzqqxx'), []);
   });
 
+  test('a long question with no page that has every word gives the closest pages', async () => {
+    const near = await mk('Tarifas de desarrollo 2031'); await setBody(near, 'incremento anual por cliente');
+    await mk('Tarifas viejas'); // one word only: never shown
+    assert.deepEqual((await find('acme tarifas 2031 desarrollos incremento 4%')).map((h) => h.id), [near.id]);
+    assert.deepEqual((await find('tarifas 2031 incremento')).map((h) => h.id), [near.id]);
+    assert.deepEqual(await find('tarifas zzqqxx'), []); // with two words both are needed
+  });
+
   test('snippet starts on a word, shows the match and has ellipses', async () => {
     const p = await mk('Largo'); await setBody(p, 'palabra '.repeat(40) + 'tesoreria al final ' + 'otra '.repeat(40));
     const [h] = await find('tesoreria');

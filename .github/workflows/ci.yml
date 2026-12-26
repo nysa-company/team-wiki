@@ -1,0 +1,83 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  connector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: services/wiki-mcp } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: services/wiki-mcp/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: &postgres
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_PASSWORD: dev, POSTGRES_DB: wikiapp }
+        ports: ['5433:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 20
+    defaults: { run: { working-directory: services/wiki-app/server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: services/wiki-app/server/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  browser:
+    runs-on: ubuntu-24.04 # newest one this Playwright version supports
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    services: *postgres
+    env:
+      # made-up values for a throwaway server
+      PORT: 3100
+      PUBLIC_URL: http://localhost:3100
+      DATABASE_URL: postgres://postgres:dev@localhost:5433/wikiapp
+      SESSION_KEY: dev-session-key-dev-session-key-0000
+      MCP_SERVICE_TOKEN: svc-token-svc-token-svc-token-svc-token
+      ALLOWED_DOMAIN: example.com
+      ORG_NAME: Acme
+      DEFAULT_LANG: es
+      ADMIN_EMAILS: dev@example.com
+      AUTH_DEV_LOGIN: 'true'
+      VERSION_SNAPSHOT_MS: 0
+      E2E_BASE_URL: http://localhost:3100
+      E2E_EMAIL: dev@example.com
+      E2E_READER_EMAIL: reader@example.com
+      E2E_SNAPSHOT_EVERY_SAVE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: services/wiki-app/*/package-lock.json }
+      - run: npm ci && npm test && npm run build
+        working-directory: services/wiki-app/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: services/wiki-app/web
+      - run: npm ci && (node src/main.ts > /tmp/server.log 2>&1 &) && curl -sf --retry 40 --retry-delay 1 --retry-all-errors localhost:3100/healthz
+        working-directory: services/wiki-app/server
+      - run: npx playwright test --fully-parallel --shard=${{ matrix.shard }}/4
+        working-directory: services/wiki-app/web
+      - if: failure()
+        run: cat /tmp/server.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: 'browser-${{ matrix.shard }}', path: services/wiki-app/web/test-results, retention-days: 7 }

@@ -469,6 +469,7 @@ export function createStore(pool: Pool) {
      * Search = pages + database rows. Every word must appear (any order, substring, plural-tolerant, accents/case ignored).
      * Ranked by title (exact > starts with > word > contains) over body-only matches, closer to the root first, "99. Archivo" last.
      * With few hits it also tries page titles with typos (edit distance 1-2).
+     * If nothing has every word (long questions from AI agents), the pages with the most of them: at least half, never fewer than 2.
      */
     async search(q: string, v: Viewer): Promise<SearchHit[]> {
       const needle = fold(q.trim().slice(0, 200));
@@ -497,13 +498,15 @@ export function createStore(pool: Pool) {
       const tf = terms.map((t, i) => `(length(search_text) - length(replace(search_text, $${i + 2}, ''))) / ${Math.max(1, t.length)}`).join(' + ');
       const n = terms.length;
       const cov: string[][] = [];
-      const ok = terms.map((_, i) => { if (!covered[i].length) return `search_text like $${i + 2 + n}`; cov.push(covered[i]); return `(search_text like $${i + 2 + n} or id = any($${1 + 2 * n + cov.length}::text[]))`; }).join(' and ');
-      const [pageRes, rowRes] = await Promise.all([
-        pool.query(`select id, title, ${tf} as tf from pages where deleted_at is null and id <> all($1::text[]) and ${ok} limit 3000`, [hidden, ...terms, ...likes, ...cov]),
+      const ok = terms.map((_, i) => { if (!covered[i].length) return `search_text like $${i + 2 + n}`; cov.push(covered[i]); return `(search_text like $${i + 2 + n} or id = any($${1 + 2 * n + cov.length}::text[]))`; }).map((c) => `(${c})::int`).join(' + ');
+      /** pages and rows with at least `need` of the words */
+      const find = (need: number) => Promise.all([
+        pool.query(`select * from (select id, title, ${tf} as tf, ${ok} as found from pages where deleted_at is null and id <> all($1::text[])) x where found >= ${need} order by found desc limit 3000`, [hidden, ...terms, ...likes, ...cov]),
         pool.query(
-          `select r.id, r.icon, r.cells, d.page_id, d.columns
+          `select r.id, r.icon, r.cells, d.page_id, d.columns, m.found
              from db_rows r join databases d on d.id = r.database_id join pages p on p.id = d.page_id
-            where r.deleted_at is null and not r.template and p.deleted_at is null and p.id <> all($2::text[]) and r.search_text like all($1::text[]) limit 500`,
+             cross join lateral (select count(*)::int as found from unnest($1::text[]) w where r.search_text like w) m
+            where r.deleted_at is null and not r.template and p.deleted_at is null and p.id <> all($2::text[]) and m.found >= ${need} order by m.found desc limit 500`,
           [likes, hidden],
         ),
       ]);
@@ -531,13 +534,17 @@ export function createStore(pool: Pool) {
         return { score: s - Math.min(ft.length, 100) / 10 - Math.min(c.depth * 6, 60) - (c.archived ? 300 : 0) - rowPenalty, path: c.path };
       };
       type Cand = { id: string; rowId?: string; title: string; icon?: string; score: number; path: string; text?: string };
-      const cands: Cand[] = pageRes.rows.map((r) => ({ id: r.id, title: r.title, ...rank(r.title, Number(r.tf), r.id) }));
-      const rowCands: Cand[] = rowRes.rows.map((r) => {
-        const title = String(r.cells?.[r.columns?.[0]?.id] ?? '');
-        const k = rank(title, 1, r.page_id, 250);
-        return { id: r.page_id, rowId: r.id, title, icon: r.icon, score: k.score, path: [k.path, byId.get(r.page_id)?.title ?? ''].filter(Boolean).join(' / '), text: rowText(r.columns, r.cells) };
-      }).sort((a, b) => b.score - a.score).slice(0, 15); // a big table must not flood the list
-      cands.push(...rowCands);
+      const toCands = ([pageRes, rowRes]: Awaited<ReturnType<typeof find>>): Cand[] => {
+        const less = (found: number) => (n - found) * 200; // 0 when every word is there
+        const pageCands: Cand[] = pageRes.rows.map((r) => { const k = rank(r.title, Number(r.tf), r.id); return { id: r.id, title: r.title, path: k.path, score: k.score - less(r.found) }; });
+        const rowCands: Cand[] = rowRes.rows.map((r) => {
+          const title = String(r.cells?.[r.columns?.[0]?.id] ?? '');
+          const k = rank(title, 1, r.page_id, 250);
+          return { id: r.page_id, rowId: r.id, title, icon: r.icon, score: k.score - less(r.found), path: [k.path, byId.get(r.page_id)?.title ?? ''].filter(Boolean).join(' / '), text: rowText(r.columns, r.cells) };
+        }).sort((a, b) => b.score - a.score).slice(0, 15); // a big table must not flood the list
+        return [...pageCands, ...rowCands];
+      };
+      const cands = toCands(await find(n));
       // typos: with few results, page titles where every typed word is 1-2 edits away from a title word
       if (cands.length < 3) {
         const have = new Set(cands.map((c) => c.id));
@@ -557,6 +564,7 @@ export function createStore(pool: Pool) {
           cands.push({ id: p.id, title: p.title, score: 200 - d * 20 - Math.min(c.depth * 6, 60) - (c.archived ? 150 : 0), path: c.path });
         }
       }
+      if (!cands.length && n > 2) cands.push(...toCands(await find(Math.max(2, Math.ceil(n / 2)))));
       cands.sort((a, b) => b.score - a.score);
       const top = cands.slice(0, 50);
       // page bodies only for the 50 winners (snippets)

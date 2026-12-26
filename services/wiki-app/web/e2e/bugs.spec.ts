@@ -74,8 +74,10 @@ test('bug2) pasting a database block onto another page copies it; a reader never
     await rc.close();
   }
   await open(page, dst.id);
-  await expect(page.getByTestId('database')).toBeVisible();
-  await page.locator('.bn-editor .bn-block-content').last().click(); await page.keyboard.type('x'); // any edit (a real paste fires the same change)
+  await expect(page.getByTestId('database').getByRole('textbox', { name: 'Nombre' })).toBeVisible(); // loaded: the table no longer pushes the line below it
+  await page.locator('.bn-editor .bn-block-content').last().click();
+  await page.waitForTimeout(150); // on Linux the editor drops a key pressed a few ms after a click
+  await page.keyboard.type('x'); // any edit (a real paste fires the same change)
   await expect.poll(async () => dbBlocks((await apiGet<WikiPage>(context, `/api/pages/${dst.id}`)).content)[0], { timeout: 15_000 }).not.toBe(db.id);
   const mine = dbBlocks((await apiGet<WikiPage>(context, `/api/pages/${dst.id}`)).content)[0];
   const copy = await apiGet<Database>(context, `/api/databases/${mine}`);

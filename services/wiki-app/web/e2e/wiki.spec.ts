@@ -700,6 +700,7 @@ test('x) image: paste from clipboard, caption, resize, persists', async ({ conte
   await img.click();
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Editar leyenda' }).click();
+  await expect(page.locator('input:focus')).toBeVisible();
   await page.keyboard.type('Pie de foto');
   await page.keyboard.press('Enter');
   await expect(page.locator('.bn-file-caption')).toHaveText('Pie de foto');
