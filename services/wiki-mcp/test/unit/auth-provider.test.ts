@@ -41,7 +41,7 @@ test('full OAuth flow: consent page, Google, code, PKCE token, MCP call', async 
     const res = await mcpCall(h, t.access_token, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(res.status, 200);
     const names = ((await res.json()) as any).result.tools.map((x: any) => x.name).sort();
-    assert.deepEqual(names, ['agregar_filas', 'borrar_filas', 'buscar', 'crear_base', 'crear_pagina', 'editar_base', 'editar_filas', 'editar_pagina', 'editar_propiedades', 'enviar_comentario', 'historial', 'leer_base', 'leer_pagina', 'listar_carpeta', 'mover_pagina', 'papelera', 'restaurar_pagina', 'revertir', 'subir_archivo']);
+    assert.deepEqual(names, ['agregar_filas', 'borrar_filas', 'buscar', 'crear_base', 'crear_pagina', 'editar_base', 'editar_filas', 'editar_pagina', 'editar_propiedades', 'enviar_comentario', 'historial', 'leer_base', 'leer_comentarios', 'leer_pagina', 'listar_carpeta', 'mover_pagina', 'papelera', 'restaurar_pagina', 'revertir', 'subir_archivo']);
   } finally { await h.close(); }
 });
 

@@ -56,6 +56,13 @@ export function createFakeBackend(opts: { delayMs?: number } = {}): WikiBackend 
     async trashPage(q) { calls.push('trashPage'); return { kind: 'done', docId: q.docId, title: pages.get(q.docId)?.title ?? '', summary: 'a la papelera', beforeRef: 'page:{"k":"trash"}' }; },
     async restorePage(q) { calls.push('restorePage'); return { kind: 'done', docId: q.docId, title: pages.get(q.docId)?.title ?? '', summary: 'restaurada', beforeRef: 'page:{"k":"restore"}' }; },
     async sendFeedback(q) { calls.push(`sendFeedback:${q.docId ?? q.tool ?? ''}:${q.text}`); },
+    async listFeedback() {
+      return [
+        { id: 1, kind: 'page', page: { id: 'doc-1', title: 'Bienvenida' }, tool: null, text: 'Está vieja', by: 'eva@example.com', times: 1, at: '2026-01-01T00:00:00.000Z', resolved: null },
+        { id: 2, kind: 'connector', page: null, tool: 'buscar', text: 'Ya resuelto', by: 'eva@example.com', times: 1, at: '2026-01-01T00:00:00.000Z', resolved: {} },
+        { id: 3, kind: 'search', page: null, tool: null, text: 'vacaciones', by: null, times: 4, at: '2026-01-01T00:00:00.000Z', resolved: null },
+      ];
+    },
     async history({ docId, limit }) {
       return log.filter((e) => !docId || e.docId === docId).slice(-limit).reverse();
     },

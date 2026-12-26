@@ -18,11 +18,11 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 
 **claude.ai / ChatGPT**: add a *custom connector* and paste the same URL. The app opens the sign-in page.
 
-**Sign-in.** Each person signs in with Google (same domain rules as the wiki: `ALLOWED_DOMAIN`, `DENY_EMAILS`). A consent page says the app will read and edit the wiki with your account. Nobody pastes tokens. Access tokens last 1 hour and refresh tokens 7 days; remove a person's access with `node scripts/revoke-user.ts <email>` (needs the same `DATA_DIR`).
+**Sign-in.** Each person signs in with Google (same domain rules as the wiki: `ALLOWED_DOMAIN`, `DENY_EMAILS`). A consent page says the app will read and edit the wiki with your account; **Connect read-only** connects it without permission to write, which suits agents that run on their own. Nobody pastes tokens. Access tokens last 1 hour and refresh tokens 7 days; remove a person's access with `node scripts/revoke-user.ts <email>` (needs the same `DATA_DIR`).
 
 > Writes are **off by default**. Set `WRITES_ENABLED=true` on `wiki-mcp` to allow them; without it every write tool returns "writes are disabled". Reads always work.
 
-## The 19 tools
+## The 20 tools
 
 "Who" means beyond being signed in. Every tool also respects the person's page access: a page they cannot see does not exist for the agent.
 
@@ -46,6 +46,7 @@ Then run `/mcp` inside Claude Code and choose the server to sign in.
 | `editar_filas` | Change cells of existing rows | write + edit access |
 | `borrar_filas` | Move rows to the trash | write + edit access |
 | `enviar_comentario` | Tell the wiki's admins about a wrong page or a problem with the connector. The agent shows the text and asks first; 20 per person per hour | anyone, even with view access only |
+| `leer_comentarios` | Open comments, searches without results, and the connector calls that failed in the last 30 days (who, which tool, how many times; quoted values and lists of options are cut from the messages) | `ADMIN_EMAILS` |
 | `revertir` | Undo a logged change (restores the earlier state, including title and properties) | **MCP admins only** (`ADMIN_EMAILS` of `wiki-mcp`) |
 
 "Write permission" is the `wiki:write` scope, granted on the consent page. Database cells are addressed by **column name**; formulas cannot be written.

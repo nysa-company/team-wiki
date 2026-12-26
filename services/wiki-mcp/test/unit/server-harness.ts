@@ -51,7 +51,7 @@ export interface Harness {
   clock: { t: number };
   close(): Promise<void>;
   /** Run register -> authorize -> consent -> (fake Google) -> callback. Returns the callback response. */
-  authorize(o?: { claims?: Record<string, unknown>; badNonce?: boolean; scope?: string; resource?: string; idToken?: string }): Promise<Flow>;
+  authorize(o?: { claims?: Record<string, unknown>; badNonce?: boolean; scope?: string; decision?: 'allow' | 'read'; resource?: string; idToken?: string }): Promise<Flow>;
   /** Full flow including token exchange. */
   login(o?: Parameters<Harness['authorize']>[0]): Promise<Tokens>;
   refresh(t: Tokens, refreshToken?: string): Promise<Response>;
@@ -99,7 +99,7 @@ export async function startHarness(env: Partial<Config> = {}, makeBackend?: (sto
       const pending = /name="pending" value="([^"]+)"/.exec(consentHtml)?.[1];
       if (!pending) return { client_id: client.client_id, redirectUri, verifier, callback: auth, code: null, consentHtml };
       const consentCookie = auth.headers.get('set-cookie')?.split(';')[0] ?? '';
-      const consent = await post('/consent', { pending, decision: 'allow' }, { cookie: consentCookie });
+      const consent = await post('/consent', { pending, decision: o.decision ?? 'allow' }, { cookie: consentCookie });
       const g = new URL(consent.headers.get('location')!);
       const cookie = consent.headers.get('set-cookie')!.split(';')[0];
       const nonce = o.badNonce ? 'wrong-nonce' : g.searchParams.get('nonce')!;

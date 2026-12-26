@@ -19,7 +19,7 @@ A self-hosted, Notion-like team wiki: nested pages, a block editor, databases, p
 - Concurrent edits merge block by block
 - Works on a phone
 - English and Spanish: each person picks their language
-- MCP server: 19 tools, Google sign-in per person, every agent write is logged and can be reverted
+- MCP server: 20 tools, Google sign-in per person, read-only connections, every agent write is logged and can be reverted
 
 Tour with screenshots: [features.md](docs/features.md).
 
@@ -48,7 +48,7 @@ PUBLIC_URL=http://localhost:3100 DATABASE_URL=postgres://postgres:dev@localhost:
 | | |
 |---|---|
 | [features.md](docs/features.md) | Tour of every feature |
-| [mcp.md](docs/mcp.md) | Connect AI agents; the 19 tools; safety model |
+| [mcp.md](docs/mcp.md) | Connect AI agents; the 20 tools; safety model |
 | [self-hosting.md](docs/self-hosting.md) | Architecture, env vars, Google OAuth, Docker, backups, upgrades |
 | [architecture.md](docs/architecture.md) | For contributors: layout, data model, access rules, tests |
 

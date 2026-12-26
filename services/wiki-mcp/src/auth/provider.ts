@@ -117,8 +117,8 @@ export class WikiOAuthProvider implements OAuthServerProvider {
   async authorize(client: OAuthClientInformationFull, params: AuthorizationParams, res: Response): Promise<void> {
     if (params.resource && params.resource.href !== this.resource) throw new InvalidTargetError(tr('resource no coincide con este servidor'));
     if (params.scopes?.some((s) => !(SCOPES as readonly string[]).includes(s))) throw new InvalidScopeError(tr('scope no soportado'));
-    // Always grant read+write: real clients request only the scope in the 401 challenge (wiki:read), and every
-    // member may edit. shortcut: no read-only connectors; honour params.scopes when one is needed.
+    // Read+write unless the person picks "read only" on the consent page: real clients request only the scope in
+    // the 401 challenge (wiki:read), so params.scopes says nothing about what the person wants.
     const scopes = [...SCOPES];
     this.store.purgeExpired();
     const id = this.store.createPending({
@@ -136,7 +136,7 @@ export class WikiOAuthProvider implements OAuthServerProvider {
         `<p>${esc(tr('Esta aplicación podrá leer y editar la {0} con tu cuenta @{1}. Cada cambio queda registrado a tu nombre.', this.cfg.wikiName, this.cfg.allowedDomain))}</p>` +
         `<p>${tr('Después de iniciar sesión volverás a {0}. Si no reconoces ese sitio, cancela.', `<b>${esc(new URL(params.redirectUri).host)}</b>`)}</p>` +
         `<form method="post" action="/consent"><input type="hidden" name="pending" value="${esc(id)}">` +
-        `<button name="decision" value="allow">${tr('Continuar con Google')}</button><button name="decision" value="deny">${tr('Cancelar')}</button></form>`),
+        `<button name="decision" value="allow">${tr('Continuar con Google')}</button><button name="decision" value="read">${tr('Conectar solo para leer')}</button><button name="decision" value="deny">${tr('Cancelar')}</button></form>`),
     );
   }
 
@@ -165,7 +165,8 @@ export class WikiOAuthProvider implements OAuthServerProvider {
     const cookieId = /(?:^|;\s*)kwm_consent=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     const p = id && cookieId === id ? this.store.getPending(id) : undefined;
     if (!p) return this.fail(res, 400, tr('La solicitud expiró. Vuelve a empezar desde tu aplicación.'));
-    if (req.body?.decision !== 'allow') {
+    if (req.body?.decision === 'read') this.store.setPendingScopes(p.id, ['wiki:read']);
+    else if (req.body?.decision !== 'allow') {
       this.store.deletePending(p.id);
       return this.redirectToClient(res, p, { error: 'access_denied' });
     }

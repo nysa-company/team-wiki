@@ -7,7 +7,7 @@ import type { Store } from '../db/store.ts';
 import { WikiOAuthProvider, SCOPES } from '../auth/provider.ts';
 import type { Fetch } from '../auth/google.ts';
 import type { Config } from './config.ts';
-import { createMcpServer, WriteGuard, type WikiBackend } from './tools.ts';
+import { createMcpServer, failureText, WriteGuard, type WikiBackend } from './tools.ts';
 import { redirectHandler } from '../wikiapp/redirect.ts';
 import { tr } from '../i18n.ts';
 
@@ -88,6 +88,16 @@ export function createApp(deps: AppDeps): express.Express {
       void transport.close();
       void server.close();
     });
+    // every failed call passes here: refused arguments, thrown errors and answered ones
+    const send = transport.send.bind(transport);
+    transport.send = (m, o) => {
+      const r = m as { id?: unknown; error?: { message: string }; result?: { isError?: boolean; content?: { text?: string }[] } };
+      const call = [req.body].flat().find((c) => c?.method === 'tools/call' && c.id === r.id);
+      const text = call && (r.error?.message ?? (r.result?.isError ? r.result.content?.[0]?.text ?? '' : null));
+      const message = typeof text === 'string' ? failureText(text) : null;
+      if (message !== null) try { store.logFailure(String(req.auth?.extra?.email ?? ''), String(call.params?.name ?? '').slice(0, 60), message); } catch { /* never lose the answer over the log */ }
+      return send(m, o);
+    };
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);

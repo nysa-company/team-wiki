@@ -41,4 +41,6 @@ test('new blocks, calendar and comments against a real wiki-app', { skip: !url |
   const q = `zz${Date.now()}`;
   assert.deepEqual(await b.search({ query: q, limit: 5, actor: reader }), []);
   assert.ok((await api('GET', '/api/feedback')).some((f: any) => f.kind === 'search' && f.text === q));
+  assert.ok((await b.listFeedback({ actor: dev })).some((f) => f.text === q));
+  await assert.rejects(b.listFeedback({ actor: reader }));
 });

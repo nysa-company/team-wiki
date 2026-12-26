@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS audit (
   before_ref TEXT NOT NULL, after_ref TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit is append-only'); END;
+CREATE TABLE IF NOT EXISTS failures (
+  email TEXT NOT NULL, tool TEXT NOT NULL, message TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, PRIMARY KEY (email, tool, message));
 CREATE TABLE IF NOT EXISTS snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id TEXT NOT NULL, bytes BLOB NOT NULL, created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS snapshots_doc ON snapshots(doc_id);
@@ -187,6 +190,9 @@ export class Store {
   }
   setPendingGoogle(id: string, g: { state: string; nonce: string; verifier: string; cookieHash: string }): void {
     this.run('UPDATE pending SET google_state=?, google_nonce=?, google_verifier=?, cookie_hash=? WHERE id=?', g.state, g.nonce, g.verifier, g.cookieHash, id);
+  }
+  setPendingScopes(id: string, scopes: string[]): void {
+    this.run('UPDATE pending SET scopes=? WHERE id=?', JSON.stringify(scopes), id);
   }
   deletePending(id: string): void {
     this.run('DELETE FROM pending WHERE id=?', id);
@@ -281,6 +287,16 @@ export class Store {
   purgeExpired(): void {
     const now = this.now();
     for (const t of ['pending', 'codes', 'access_tokens', 'refresh_tokens']) this.run(`DELETE FROM ${t} WHERE expires_at<?`, now);
+    this.run('DELETE FROM failures WHERE last_at<?', now - 30 * 86_400_000);
+  }
+
+  // ---- failed tool calls, counted per person, tool and message; kept 30 days
+  logFailure(email: string, tool: string, message: string): void {
+    const t = this.now();
+    this.run('INSERT INTO failures (email,tool,message,first_at,last_at) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET times=times+1, last_at=excluded.last_at', email, tool, message, t, t);
+  }
+  listFailures(): { email: string; tool: string; message: string; times: number; firstAt: number; lastAt: number }[] {
+    return this.db.prepare('SELECT email, tool, message, times, first_at AS firstAt, last_at AS lastAt FROM failures ORDER BY last_at DESC LIMIT 200').all() as never;
   }
 
   // ---- audit log: append-only, hash-chained

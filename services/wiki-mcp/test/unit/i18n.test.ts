@@ -13,7 +13,7 @@ const run = (lang: string | undefined) => {
 
 test('English is the default; tool names are the same in both languages, titles and descriptions are not', () => {
   const e = run(undefined), s = run('es');
-  assert.equal(e.length, 19);
+  assert.equal(e.length, 20);
   assert.deepEqual(e.map((x) => x[0]), s.map((x) => x[0]));
   e.forEach((x, i) => { assert.notEqual(x[1], s[i][1]); assert.notEqual(x[2], s[i][2]); assert.doesNotMatch(x[1] + x[2], /[áéíóúñ¿¡]/, x[0]); });
   assert.throws(() => run('xx'));

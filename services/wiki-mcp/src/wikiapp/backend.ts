@@ -1,7 +1,7 @@
 // WikiBackend on wiki-app's HTTP API. Every request carries the service token and the signed-in person's email
 // (X-Acting-User): the app applies that person's access on each page, so this file has no access rules of its own.
 import type { Store } from '../db/store.ts';
-import type { Actor, HistoryEntry, NeedsConfirmation, PageRef, WikiBackend, WriteDone } from '../server/tools.ts';
+import type { Actor, FeedbackItem, HistoryEntry, NeedsConfirmation, PageRef, WikiBackend, WriteDone } from '../server/tools.ts';
 import { DatabaseOps, SNAP, decodeSnap } from './databases.ts';
 import { blockId, blocksToMarkdown, houseFormat, mergePlan, parseAppend, parseBlocks, planReplace, type Block, type RenderCtx } from './markdown.ts';
 import { viewBase, withDisplay, type BaseView, type Db } from './db-render.ts';
@@ -357,6 +357,8 @@ export class WikiAppBackend implements WikiBackend {
   async sendFeedback(q: { text: string; docId?: string; tool?: string; actor: Actor }): Promise<void> {
     await this.req(q.actor, 'POST', '/api/feedback', { kind: q.docId ? 'page' : 'connector', pageId: q.docId, tool: q.tool, text: q.text });
   }
+
+  listFeedback(q: { actor: Actor }): Promise<FeedbackItem[]> { return this.req(q.actor, 'GET', '/api/feedback'); }
 
   async trashPage(q: { docId: string; actor: Actor }): Promise<WriteDone> {
     const page = await this.getPage(q.actor, q.docId);
