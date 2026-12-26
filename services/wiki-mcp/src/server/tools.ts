@@ -58,7 +58,7 @@ export interface WikiBackend {
 }
 
 export const MAX_REMOVAL_RATIO = 0.4;
-export const WRITES_PER_HOUR = 30;
+export const WRITES_PER_HOUR = 300; // stops a runaway agent; building a section of the wiki takes 50+ writes
 const HOUR = 3_600_000;
 
 /** State shared by all per-request McpServers: per-doc mutexes and per-person write counters. */

@@ -77,7 +77,7 @@ test('write is audited with the token identity; chain verifies and tampering is 
   } finally { await h.close(); }
 });
 
-test('rate limit: 30 writes per person per hour, resets after the hour', async () => {
+test('rate limit: writes per person per hour, resets after the hour', async () => {
   const h = await startHarness();
   try {
     const t = await h.login();
@@ -197,7 +197,7 @@ test('page tools: each call is one audited write; validation, read-only token an
   } finally { await h.close(); }
 });
 
-test('page tools count against the 30 writes/hour limit', async () => {
+test('page tools count against the hourly write limit', async () => {
   const h = await startHarness();
   try {
     const t = await h.login();
