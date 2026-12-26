@@ -12,6 +12,7 @@ export interface Config {
   adminEmails: Set<string>;
   dataDir: string;
   writesEnabled: boolean; // read at call time so it can be flipped in tests
+  writesPerHour: number; // per person; stops a runaway agent
   allowedHosts: string[];
   /** wiki-app mode: permanent redirects of old viewer/AFFiNE links to wiki-app (on /leer and on `redirectHosts`) */
   wikiApp?: WikiAppEnv;
@@ -26,6 +27,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     return v;
   };
   const wikiApp = wikiAppFromEnv(env);
+  const writesPerHour = Number(env.WRITES_PER_HOUR || 1000);
+  if (!Number.isInteger(writesPerHour) || writesPerHour < 1) throw new Error('WRITES_PER_HOUR must be a whole number above 0'); // NaN would mean no limit
   const baseUrl = need('BASE_URL').replace(/\/+$/, '');
   return {
     baseUrl,
@@ -38,6 +41,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     adminEmails: new Set(list(env.ADMIN_EMAILS)),
     dataDir: need('DATA_DIR'),
     writesEnabled: env.WRITES_ENABLED === 'true', // default OFF: phase 1 is read-only
+    writesPerHour,
     allowedHosts: list(env.ALLOWED_HOSTS).length ? list(env.ALLOWED_HOSTS) : [new URL(baseUrl).hostname],
     wikiApp,
   };

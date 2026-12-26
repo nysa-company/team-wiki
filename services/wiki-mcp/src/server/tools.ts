@@ -58,7 +58,6 @@ export interface WikiBackend {
 }
 
 export const MAX_REMOVAL_RATIO = 0.4;
-export const WRITES_PER_HOUR = 300; // stops a runaway agent; building a section of the wiki takes 50+ writes
 const HOUR = 3_600_000;
 
 /** State shared by all per-request McpServers: per-doc mutexes and per-person write counters. */
@@ -78,10 +77,10 @@ export class WriteGuard {
     return run;
   }
   /** Reserve one write slot; returns a release function, or null when over the limit. */
-  reserve(sub: string): (() => void) | null {
+  reserve(sub: string, max: number): (() => void) | null {
     const t = this.now();
     const list = (this.hits.get(sub) ?? []).filter((x) => x > t - HOUR);
-    if (list.length >= WRITES_PER_HOUR) { this.hits.set(sub, list); return null; }
+    if (list.length >= max) { this.hits.set(sub, list); return null; }
     list.push(t);
     this.hits.set(sub, list);
     return () => { const l = this.hits.get(sub); const i = l ? l.lastIndexOf(t) : -1; if (l && i >= 0) l.splice(i, 1); };
@@ -117,8 +116,8 @@ export function createMcpServer(deps: ToolDeps): McpServer {
     if (!extra.authInfo!.scopes.includes('wiki:write')) return err(tr('Este acceso es de solo lectura (falta el permiso wiki:write).'));
     if (!config.writesEnabled) return err(tr('Las escrituras están desactivadas por ahora.'));
     if (admin && !config.adminEmails.has(actor.email)) return err(tr('Solo administradores pueden usar esta herramienta.'));
-    const release = guard.reserve(actor.sub);
-    if (!release) return err(tr('Límite alcanzado: máximo {0} escrituras por hora por persona.', WRITES_PER_HOUR));
+    const release = guard.reserve(actor.sub, config.writesPerHour);
+    if (!release) return err(tr('Límite alcanzado: máximo {0} escrituras por hora por persona.', config.writesPerHour));
     try {
       const { lockKey, exec } = await run(actor, args);
       const r = await guard.lock(lockKey, exec);

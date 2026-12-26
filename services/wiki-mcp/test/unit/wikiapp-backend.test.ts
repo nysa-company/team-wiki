@@ -116,6 +116,8 @@ test('env selection', () => {
   const base = { ALLOWED_DOMAIN: 'example.com', BASE_URL: 'https://m.test', GOOGLE_CLIENT_ID: 'i', GOOGLE_CLIENT_SECRET: 's', DATA_DIR: '/d', VIEWER_HOSTS: 'wiki.test' };
   assert.throws(() => loadConfig({ ...base, ALLOWED_DOMAIN: undefined }), /ALLOWED_DOMAIN/);
   assert.deepEqual([loadConfig(base).wikiName, loadConfig({ ...base, ORG_NAME: 'Acme' }).wikiName], ['wiki', 'wiki de Acme']);
+  assert.deepEqual([loadConfig(base).writesPerHour, loadConfig({ ...base, WRITES_PER_HOUR: '50' }).writesPerHour], [1000, 50]);
+  for (const bad of ['1,000', '0', 'x']) assert.throws(() => loadConfig({ ...base, WRITES_PER_HOUR: bad }), /WRITES_PER_HOUR/);
   const cfg = loadConfig({ ...base, WIKI_APP_URL: 'http://a', WIKI_APP_TOKEN: 't', WIKI_APP_PUBLIC_URL: 'https://w/' }).wikiApp;
   assert.deepEqual(cfg?.redirectHosts, ['wiki.test']);
   assert.equal(cfg?.publicUrl, 'https://w');

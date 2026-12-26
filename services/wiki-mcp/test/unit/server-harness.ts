@@ -67,7 +67,7 @@ export async function startHarness(env: Partial<Config> = {}, makeBackend?: (sto
   const base = `http://localhost:${(server.address() as { port: number }).port}`;
   const config: Config = {
     baseUrl: base, port: 0, googleClientId: CLIENT_ID, googleClientSecret: 'test-secret', allowedDomain: 'example.com', wikiName: 'wiki de Acme',
-    denyEmails: new Set(), adminEmails: new Set(['ana@example.com']), dataDir: ':memory:', writesEnabled: true,
+    denyEmails: new Set(), adminEmails: new Set(['ana@example.com']), dataDir: ':memory:', writesEnabled: true, writesPerHour: 30,
     allowedHosts: ['localhost'], ...env,
   };
   const store = new Store(':memory:', now);

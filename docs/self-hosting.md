@@ -70,6 +70,7 @@ Generate secrets yourself (`openssl rand -hex 32`). Never commit them.
 | `ADMIN_EMAILS` | no | empty | Who may call `revertir`. Separate from wiki-app's list. |
 | `DENY_EMAILS` | no | empty | Blocked users. |
 | `WRITES_ENABLED` | no | `false` | Must be `true` for any write tool to work. |
+| `WRITES_PER_HOUR` | no | `1000` | Most writes one person can make per hour through the connector. Whole number, no commas. |
 | `ALLOWED_HOSTS` | no | host of `BASE_URL` | Accepted `Host` headers. |
 | `VIEWER_HOSTS` | no | empty | Extra hostnames that redirect to the wiki. Leave empty. |
 | `PORT` | no | `3000` | Listen port. |

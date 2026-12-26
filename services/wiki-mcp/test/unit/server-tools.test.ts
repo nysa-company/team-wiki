@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { WRITES_PER_HOUR } from '../../src/server/tools.ts';
 import { createFakeBackend } from '../../src/server/fake-backend.ts';
 import { startHarness, callTool, mcpCall } from './server-harness.ts';
 
@@ -82,7 +81,7 @@ test('rate limit: writes per person per hour, resets after the hour', async () =
   try {
     const t = await h.login();
     const w = () => callTool(h, t.access_token, 'editar_pagina', { docId: 'doc-1', markdown: 'y', modo: 'append' });
-    for (let i = 0; i < WRITES_PER_HOUR; i++) assert.equal((await w()).isError, false, `write ${i}`);
+    for (let i = 0; i < h.config.writesPerHour; i++) assert.equal((await w()).isError, false, `write ${i}`);
     const over = await w();
     assert.ok(over.isError && /Límite/.test(over.text));
     h.clock.t += 3_600_001; // access token expired too: refresh first
@@ -201,7 +200,7 @@ test('page tools count against the hourly write limit', async () => {
   const h = await startHarness();
   try {
     const t = await h.login();
-    for (let i = 0; i < WRITES_PER_HOUR; i++) assert.equal((await callTool(h, t.access_token, 'papelera', { docId: 'doc-1' })).isError, false, String(i));
+    for (let i = 0; i < h.config.writesPerHour; i++) assert.equal((await callTool(h, t.access_token, 'papelera', { docId: 'doc-1' })).isError, false, String(i));
     assert.match((await callTool(h, t.access_token, 'restaurar_pagina', { docId: 'doc-1' })).text, /Límite alcanzado/);
   } finally { await h.close(); }
 });
